@@ -1,0 +1,59 @@
+# h0-mcp
+
+**A 45.7 KB zero-dependency native MCP (Model Context Protocol) JSON-RPC 2.0 server written in pure [H0](https://github.com/h0lang/h0) — 1.58 ms cold start, 36,283 req/s, 7.1 MB RSS.**
+
+[![h0-mcp CI](https://github.com/h0lang/h0-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/h0lang/h0-mcp/actions/workflows/ci.yml)
+[![Built with H0](https://img.shields.io/badge/built%20with-H0%20Tape-ff4e7f)](https://h0lang.com)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
+Stop distributing 100–150 MB Node.js or Python environments just to expose local tools to **Claude Desktop, Cursor, Codex, or Antigravity**. `h0-mcp` implements RFC-8259 JSON-RPC 2.0 over stdio in ~5 KB of pure H0 Tape and compiles with **zero external dependencies** into a single **45.7 KB static Linux ELF64** or **47.0 KB Windows PE** executable.
+
+---
+
+## Measured Benchmarks (Identical 4-Tool MCP Server · Debian Linux x86-64)
+
+Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontextprotocol/sdk`, no `fastmcp`, no `node_modules` or `pip` overhead):
+
+| Metric | **h0-mcp** (Pure H0) | Python 3.9 *(stdlib only)* | Node.js v22 *(stdlib only)* |
+| --- | ---: | ---: | ---: |
+| **Cold start + 9-req MCP session** | **1.58 ms** *(1.0×)* | 30.50 ms *(19.3× slower)* | 55.36 ms *(35.0× slower)* |
+| **500-req SHA-256 burst (incl. spawn)** | **13.78 ms** *(36,283 req/s)* | 36.69 ms *(13,629 req/s)* | 238.16 ms *(2,099 req/s)* |
+| **Peak memory (RSS)** | **7.1 MB** | 11.1 MB *(1.6×)* | 45.9 MB *(6.5×)* |
+| **Standalone binary / runtime** | **45.7 KB static ELF** | ~50+ MB Python + venv | ~100+ MB Node runtime |
+| **External dependencies** | **0** | Python interpreter | Node.js runtime |
+
+> Reproduce with one command: `bash bench/run.sh ./h0-mcp`
+
+---
+
+## Built-in Native Tools
+
+- `h0_sha256` — native SHA-256 hex digest of UTF-8 text
+- `h0_base64` — native Base64 encoding
+- `h0_merkle_root` — content-addressed SHA-256 Merkle root & section count of any H0 Tape source
+- `h0_cabi_layout` — cross-platform C ABI struct size & field offsets (e.g. `"1,4,8,8"` → `size=24 offsets=[0,4,8,16]`)
+
+## 30-Second Setup (Claude Desktop / Cursor / Codex / Antigravity)
+
+```sh
+git clone https://github.com/h0lang/h0.git
+git clone https://github.com/h0lang/h0-mcp.git
+cd h0-mcp
+../h0/h0 build src/h0-mcp.h0 -o h0-mcp   # 45.7 KB static Linux ELF (Windows: ..\h0\h0.cmd build src\h0-mcp.h0 -o h0-mcp.exe)
+```
+
+Add to your `mcp_config.json` ([examples/claude_desktop_config.json](examples/claude_desktop_config.json)):
+
+```json
+{
+  "mcpServers": {
+    "h0-native": {
+      "command": "/absolute/path/to/h0-mcp"
+    }
+  }
+}
+```
+
+## License
+
+Apache 2.0 — part of the [Project H0](https://h0lang.com) native ecosystem.

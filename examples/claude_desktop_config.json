@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "h0-native": {
+      "command": "/absolute/path/to/h0-mcp"
+    }
+  }
+}
