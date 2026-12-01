@@ -35,3 +35,19 @@ assert res[7]["error"]["code"] == -32601
 assert res[8]["error"]["code"] == -32602
 print("ALL 9 MCP JSON-RPC 2.0 PROTOCOL TESTS PASSED!")
 PY
+
+python3 - "$BIN" <<'PY'
+import json, subprocess, sys
+payload = (
+    '{"jsonrpc":"2.0","id":{"bad":1},"method":"ping"}\n'
+    + '{"jsonrpc":"2.0","id":1,"method":"ping","pad":"' + ('A' * 70000) + '"}\n'
+    + '{"jsonrpc":"2.0","id":"ok","method":"ping"}\n'
+).encode("utf-8")
+out = subprocess.check_output([sys.argv[1]], input=payload).decode("utf-8").strip().splitlines()
+assert len(out) == 3, f"expected 3 responses, got {len(out)}"
+r = [json.loads(x) for x in out]
+assert r[0]["error"]["code"] == -32600
+assert r[1]["error"]["code"] == -32600
+assert r[2]["id"] == "ok" and r[2]["result"] == {}
+print("ALL MCP FRAME & ID VALIDATION TESTS PASSED!")
+PY
