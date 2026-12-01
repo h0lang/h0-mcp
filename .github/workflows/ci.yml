@@ -3,6 +3,7 @@ name: h0-mcp CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
 
@@ -56,3 +57,35 @@ jobs:
         with:
           name: h0-mcp-windows-x64
           path: h0-mcp.exe
+
+  release:
+    name: Publish Prebuilt Binaries (Linux x64 + Windows x64)
+    needs: [linux-x64, windows-x64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: h0-mcp-linux-x64
+          path: dist/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: h0-mcp-windows-x64
+          path: dist/win
+      - name: Prepare release assets & SHA-256 checksums
+        run: |
+          mkdir -p release
+          cp dist/linux/h0-mcp release/h0-mcp-linux-x64
+          chmod +x release/h0-mcp-linux-x64
+          cp dist/win/h0-mcp.exe release/h0-mcp-windows-x64.exe
+          (cd release && sha256sum h0-mcp-linux-x64 h0-mcp-windows-x64.exe > SHA256SUMS.txt)
+          cat release/SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/h0-mcp-linux-x64
+            release/h0-mcp-windows-x64.exe
+            release/SHA256SUMS.txt

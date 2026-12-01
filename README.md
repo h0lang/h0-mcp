@@ -1,24 +1,27 @@
 # h0-mcp
 
-**A 45.7 KB zero-dependency native MCP (Model Context Protocol) JSON-RPC 2.0 server written in pure [H0](https://github.com/h0lang/h0) — 1.58 ms cold start, 36,283 req/s, 7.1 MB RSS.**
+**A 45.7 KB zero-dependency native MCP (Model Context Protocol) JSON-RPC 2.0 server written in pure [H0](https://github.com/h0lang/h0) — 0.51 ms cold-start session, 564 KB peak RAM (82.9× less than Node.js).**
 
 [![h0-mcp CI](https://github.com/h0lang/h0-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/h0lang/h0-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/h0lang/h0-mcp?label=release)](https://github.com/h0lang/h0-mcp/releases/latest)
 [![Built with H0](https://img.shields.io/badge/built%20with-H0%20Tape-ff4e7f)](https://h0lang.com)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 Stop distributing 100–150 MB Node.js or Python environments just to expose local tools to **Claude Desktop, Cursor, Codex, or Antigravity**. `h0-mcp` implements RFC-8259 JSON-RPC 2.0 over stdio in ~5 KB of pure H0 Tape and compiles with **zero external dependencies** into a single **45.7 KB static Linux ELF64** or **47.0 KB Windows PE** executable.
 
+> Prebuilt Linux x64 and Windows x64 binaries are attached to [GitHub Releases](https://github.com/h0lang/h0-mcp/releases/latest).
+
 ---
 
 ## Measured Benchmarks (Identical 4-Tool MCP Server · Debian Linux x86-64)
 
-Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontextprotocol/sdk`, no `fastmcp`, no `node_modules` or `pip` overhead):
+Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontextprotocol/sdk`, no `fastmcp`, no `node_modules` or `pip` overhead). Wall time (median of 15 runs for cold session, 9 for burst) and true peak memory (`ru_maxrss`) are measured directly via a tiny C `vfork`+`wait4` harness so no parent runtime memory inflates child RSS.
 
 | Metric | **h0-mcp** (Pure H0) | Python 3.9 *(stdlib only)* | Node.js v22 *(stdlib only)* |
 | --- | ---: | ---: | ---: |
-| **Cold start + 9-req MCP session** | **1.58 ms** *(1.0×)* | 30.50 ms *(19.3× slower)* | 55.36 ms *(35.0× slower)* |
-| **500-req SHA-256 burst (incl. spawn)** | **13.78 ms** *(36,283 req/s)* | 36.69 ms *(13,629 req/s)* | 238.16 ms *(2,099 req/s)* |
-| **Peak memory (RSS)** | **7.1 MB** | 11.1 MB *(1.6×)* | 45.9 MB *(6.5×)* |
+| **Cold start + 9-req MCP session** | **0.51 ms** *(1.0×)* | 90.61 ms *(178× slower)* | 225.84 ms *(443× slower)* |
+| **500-req SHA-256 burst (incl. spawn)** | **69.56 ms** *(7,188 req/s)* | 150.40 ms *(3,324 req/s · 2.16×)* | 236.62 ms *(2,113 req/s · 3.40×)* |
+| **Peak memory (true `vfork` RSS)** | **564 KB** *(0.55 MB)* | 10,924 KB *(10.7 MB · 19.4×)* | 46,768 KB *(45.7 MB · 82.9×)* |
 | **Standalone binary / runtime** | **45.7 KB static ELF** | ~50+ MB Python + venv | ~100+ MB Node runtime |
 | **External dependencies** | **0** | Python interpreter | Node.js runtime |
 
