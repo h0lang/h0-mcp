@@ -148,6 +148,8 @@ jobs:
           }
       - name: Verify Linux amd64 container and protocol
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           docker build --platform linux/amd64 -t h0-mcp:snapshot .
@@ -156,7 +158,7 @@ jobs:
           # Keep its compatibility check in this trusted workflow so new source-only tools
           # can land before a later binary release adds them to the container.
           python3 -I - <<'PY'
-          import hashlib, io, json, subprocess, tarfile
+          import hashlib, io, json, os, re, subprocess, tarfile, urllib.request
           messages = [
               {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'snapshot','version':'1'}}},
               {'jsonrpc':'2.0','method':'notifications/initialized'},
@@ -166,6 +168,19 @@ jobs:
           metadata = json.loads(subprocess.check_output(['docker','image','inspect','h0-mcp:snapshot']))[0]
           assert metadata['Config']['Entrypoint']==['/h0-mcp'] and metadata['Config'].get('Cmd') in (None,[])
           assert metadata['Config']['User']=='65532:65532'
+          labels = metadata['Config']['Labels']
+          assert labels['org.opencontainers.image.source']=='https://github.com/h0lang/h0-mcp'
+          version = labels['org.opencontainers.image.version']
+          assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?', version)
+          # Trust the published H0 release identity, not a digest chosen by the PR.
+          release_url = 'https://api.github.com/repos/h0lang/h0-mcp/releases/tags/v'+version
+          request = urllib.request.Request(release_url, headers={'Accept':'application/vnd.github+json','Authorization':'Bearer '+os.environ['GITHUB_TOKEN']})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              assert response.geturl()==release_url
+              release = json.load(response)
+          assert release['tag_name']=='v'+version and not release['draft']
+          asset, = [a for a in release['assets'] if a['name']=='h0-mcp-linux-x64' and a['state']=='uploaded']
+          assert re.fullmatch(r'sha256:[a-f0-9]{64}', asset['digest']) and asset['size']>0
           container = subprocess.check_output(['docker','create','h0-mcp:snapshot'], text=True).strip()
           try:
               archive = subprocess.check_output(['docker','cp',container+':/h0-mcp','-'])
@@ -173,8 +188,8 @@ jobs:
               subprocess.run(['docker','rm',container], check=True)
           with tarfile.open(fileobj=io.BytesIO(archive), mode='r:*') as bundle:
               executable = bundle.getmember('h0-mcp')
-              assert executable.isfile() and executable.size==47647
-              assert hashlib.sha256(bundle.extractfile(executable).read()).hexdigest()=='69d1e325ceaa4b49588b798302ba50594794fee0301a4a6ab43ca2e341fb9421'
+              assert executable.isfile() and executable.size==asset['size']
+              assert 'sha256:'+hashlib.sha256(bundle.extractfile(executable).read()).hexdigest()==asset['digest']
           command = ['docker','run','--rm','-i','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','64m','--pids-limit','32','h0-mcp:snapshot']
           result = subprocess.run(command, input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(), capture_output=True, check=True, timeout=20)
           responses = [json.loads(line) for line in result.stdout.splitlines()]
