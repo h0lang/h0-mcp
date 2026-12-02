@@ -13,9 +13,11 @@ async def main():
     ))
     try:
         tools = {t.name: t for t in await toolset.get_tools()}
-        assert set(tools) == {
+        expected_tools = {
             "h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"
         }
+        if set(tools) != expected_tools:
+            raise RuntimeError(f"Unexpected tool inventory: {sorted(tools)}")
         for value in ["", "H0!", "native backend", "123456789",
                       "line1\nline2", '\uD55C\uAE00 "quoted" \\ path']:
             for name, expected in [
@@ -25,10 +27,13 @@ async def main():
                 result = await tools[name].run_async(
                     args={"input": value}, tool_context=None
                 )
-                assert result.get("isError") is False, result
-                assert result["content"] == [
+                if result.get("isError") is not False:
+                    raise RuntimeError(f"Tool {name} returned an error: {result!r}")
+                expected_content = [
                     {"type": "text", "text": expected}
-                ], result
+                ]
+                if result.get("content") != expected_content:
+                    raise RuntimeError(f"Tool {name} returned an unexpected result: {result!r}")
         print("Four tools discovered; 12 reference comparisons passed")
     finally:
         await toolset.close()
