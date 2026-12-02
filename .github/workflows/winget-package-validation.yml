@@ -19,6 +19,10 @@ jobs:
             & winget @args
             if ($LASTEXITCODE -ne 0) { throw "WinGet failed with code $LASTEXITCODE" }
           }
+          $version = (& winget --version).Trim().TrimStart('v')
+          if ([version]$version -lt [version]'1.28.0') {
+            Invoke-WinGet upgrade --id Microsoft.AppInstaller --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+          }
           Invoke-WinGet --version
           Invoke-WinGet validate --manifest package/winget --disable-interactivity
           Invoke-WinGet settings --enable LocalManifestFiles
