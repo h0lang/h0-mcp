@@ -27,7 +27,7 @@ def main(binary):
     calls = [
         ("h0_sha256", {"input": "H0"}),
         ("h0_base64", {"input": "H0!"}),
-        ("h0_merkle_root", {"source": '0checksum 0\n'}),
+        ("h0_merkle_root", {"source": '>+1\n0 a\\b"Hi\\n" :wr\ta\n'}),
         ("h0_cabi_layout", {"fields": "1,4,8,8"}),
     ]
     for index, (name, arguments) in enumerate(calls, 4):
@@ -44,8 +44,9 @@ def main(binary):
     assert all(response["jsonrpc"] == "2.0" for response in responses)
     assert responses[0]["result"]["serverInfo"]["name"] == "h0-mcp"
     assert responses[1]["result"] == {}
-    assert {tool["name"] for tool in responses[2]["result"]["tools"]} == {
-        name for name, _ in calls}
+    tools = responses[2]["result"]["tools"]
+    assert len(tools) == len(calls)
+    assert {tool["name"] for tool in tools} == {name for name, _ in calls}
     assert responses[3]["result"]["content"][0]["text"] == hashlib.sha256(b"H0").hexdigest()
     assert responses[4]["result"]["content"][0]["text"] == "SDAh"
     merkle = responses[5]["result"]["content"][0]["text"]

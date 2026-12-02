@@ -55,9 +55,47 @@ jobs:
           name: h0-mcp-windows-x64
           path: h0-mcp.exe
 
+  released-container:
+    name: Released container compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Linux amd64 container and protocol
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -t h0-mcp:snapshot .
+          test "$(docker image inspect h0-mcp:snapshot --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          # The Dockerfile packages a released binary, independently of the source built above.
+          # Keep its compatibility check in this trusted workflow so new source-only tools
+          # can land before a later binary release adds them to the container.
+          python3 -I - <<'PY'
+          import hashlib, json, subprocess
+          messages = [
+              {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'snapshot','version':'1'}}},
+              {'jsonrpc':'2.0','method':'notifications/initialized'},
+              {'jsonrpc':'2.0','id':2,'method':'tools/list'},
+              {'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'h0_sha256','arguments':{'input':'H0'}}},
+          ]
+          metadata = json.loads(subprocess.check_output(['docker','image','inspect','h0-mcp:snapshot']))[0]
+          assert metadata['Config']['Entrypoint']==['/h0-mcp'] and metadata['Config'].get('Cmd') in (None,[])
+          assert metadata['Config']['User']=='65532:65532'
+          command = ['docker','run','--rm','-i','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','64m','--pids-limit','32','h0-mcp:snapshot']
+          result = subprocess.run(command, input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(), capture_output=True, check=True, timeout=20)
+          responses = [json.loads(line) for line in result.stdout.splitlines()]
+          assert len(responses)==3 and [r['id'] for r in responses]==[1,2,3]
+          assert responses[0]['result']['serverInfo']['name']=='h0-mcp'
+          assert {'h0_sha256','h0_base64','h0_merkle_root','h0_cabi_layout'} <= {t['name'] for t in responses[1]['result']['tools']}
+          assert responses[2]['result']['content'][0]['text']==hashlib.sha256(b'H0').hexdigest()
+          print('Released-container compatibility checks passed.')
+          PY
+
   release:
     name: Publish Prebuilt Binaries (Linux x64 + Windows x64)
-    needs: [linux-x64, windows-x64]
+    needs: [linux-x64, windows-x64, released-container]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
