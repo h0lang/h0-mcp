@@ -158,7 +158,7 @@ jobs:
           # Keep its compatibility check in this trusted workflow so new source-only tools
           # can land before a later binary release adds them to the container.
           python3 -I - <<'PY'
-          import hashlib, io, json, os, re, subprocess, tarfile, urllib.request
+          import hashlib, io, json, os, pathlib, re, subprocess, tarfile, tempfile, urllib.request
           messages = [
               {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'snapshot','version':'1'}}},
               {'jsonrpc':'2.0','method':'notifications/initialized'},
@@ -189,13 +189,25 @@ jobs:
           with tarfile.open(fileobj=io.BytesIO(archive), mode='r:*') as bundle:
               executable = bundle.getmember('h0-mcp')
               assert executable.isfile() and executable.size==asset['size']
-              assert 'sha256:'+hashlib.sha256(bundle.extractfile(executable).read()).hexdigest()==asset['digest']
-          command = ['docker','run','--rm','-i','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','64m','--pids-limit','32','h0-mcp:snapshot']
-          result = subprocess.run(command, input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(), capture_output=True, check=True, timeout=20)
-          responses = [json.loads(line) for line in result.stdout.splitlines()]
-          assert len(responses)==3 and [r['id'] for r in responses]==[1,2,3]
-          assert responses[0]['result']['serverInfo']['name']=='h0-mcp'
-          assert {'h0_sha256','h0_base64','h0_merkle_root','h0_cabi_layout'} <= {t['name'] for t in responses[1]['result']['tools']}
-          assert responses[2]['result']['content'][0]['text']==hashlib.sha256(b'H0').hexdigest()
+              executable_bytes = bundle.extractfile(executable).read()
+              assert 'sha256:'+hashlib.sha256(executable_bytes).hexdigest()==asset['digest']
+          def probe(image):
+              command = ['docker','run','--rm','-i','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','64m','--pids-limit','32',image]
+              result = subprocess.run(command, input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(), capture_output=True, check=True, timeout=20)
+              responses = [json.loads(line) for line in result.stdout.splitlines()]
+              assert len(responses)==3 and [r['id'] for r in responses]==[1,2,3]
+              assert responses[0]['result']['serverInfo']['name']=='h0-mcp'
+              assert {'h0_sha256','h0_base64','h0_merkle_root','h0_cabi_layout'} <= {t['name'] for t in responses[1]['result']['tools']}
+              assert responses[2]['result']['content'][0]['text']==hashlib.sha256(b'H0').hexdigest()
+          # Independently exercise the verified bytes with no candidate filesystem or loader config.
+          with tempfile.TemporaryDirectory(prefix='h0-mcp-release-', dir=os.environ['RUNNER_TEMP']) as directory:
+              binary = pathlib.Path(directory)/'h0-mcp'
+              binary.write_bytes(executable_bytes)
+              binary.chmod(0o555)
+              dockerfile = b'FROM scratch\nCOPY --chmod=0555 h0-mcp /h0-mcp\nUSER 65532:65532\nENTRYPOINT ["/h0-mcp"]\n'
+              subprocess.run(['docker','build','--platform','linux/amd64','-t','h0-mcp:trusted-probe','-f','-',directory], input=dockerfile, check=True, timeout=60)
+              probe('h0-mcp:trusted-probe')
+          # Also check that the submitted packaging can launch the same release contract.
+          probe('h0-mcp:snapshot')
           print('Released-container compatibility checks passed.')
           PY
