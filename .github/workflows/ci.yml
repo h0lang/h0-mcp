@@ -1,6 +1,7 @@
 name: h0-mcp CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ["v*"]
