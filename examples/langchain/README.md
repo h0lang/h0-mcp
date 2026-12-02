@@ -9,6 +9,7 @@ Tested on Windows x64 with Python 3.13.14, LangChain 1.5.2, langchain-core 1.8.5
 Change into `examples/langchain` in a checkout, or use the extracted replay directory. These PowerShell commands keep temporary and package-cache files beneath that directory.
 
 ```powershell
+$ErrorActionPreference = 'Stop'
 $null = New-Item -ItemType Directory -Force tmp, pipcache, 'Native binary with spaces'
 $env:TEMP = (Resolve-Path .\tmp).Path
 $env:TMP = $env:TEMP
@@ -17,7 +18,9 @@ $env:LANGCHAIN_TRACING_V2 = 'false'
 $env:LANGSMITH_TRACING = 'false'
 $env:OTEL_SDK_DISABLED = 'true'
 py -3.13 -m venv .venv
+if ($LASTEXITCODE -ne 0) { throw 'Python 3.13 environment creation failed' }
 & .\.venv\Scripts\python.exe -B -m pip install -r requirements-lock.txt
+if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
 Invoke-WebRequest 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe' -OutFile '.\Native binary with spaces\h0-mcp.exe'
 $binary = (Resolve-Path '.\Native binary with spaces\h0-mcp.exe').Path
 if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ine '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1') { throw 'Binary SHA-256 mismatch' }
@@ -50,6 +53,7 @@ Normal output drains completely before completion. After native response EOF, th
 The standard-library regression runner starts real Python children and pipes, without LangChain packages or a native executable:
 
 ```powershell
+$ErrorActionPreference = 'Stop'
 py -3.13 -O -B test_trace_proxy.py
 if ($LASTEXITCODE -ne 0) { throw 'Trace proxy regression failed' }
 ```
