@@ -196,6 +196,40 @@ class TraceProxyTests(unittest.TestCase):
             os.close(write_fd)
             os.close(read_fd)
 
+    def test_peer_stdin_half_close_preserves_delayed_response_drain(self):
+        ready=self.root/'peer-stdin-closed'
+        self.start('import json, os\n'
+                   'sink=os.open(os.devnull,os.O_RDONLY)\n'
+                   'os.dup2(sink,sys.stdin.fileno()); os.close(sink)\n'
+                   f'Path({str(ready)!r}).write_text("ready")\n'
+                   'for ident in [1,2]:\n'
+                   ' frame=json.dumps({"id":ident,"result":"x"*(1024*1024)}).encode()+b"\\n"\n'
+                   ' sys.stdout.buffer.write(frame); sys.stdout.buffer.flush()\n'
+                   'sys.exit(7)\n')
+        end=time.monotonic()+8
+        while not ready.exists() and self.proxy.poll() is None and time.monotonic()<end:
+            time.sleep(0.02)
+        self.assertTrue(ready.exists(),'Child stdin half-close fixture not ready')
+        self.proxy.stdin.write(b'{"id":8,"probe":"half-close"}\n')
+        self.proxy.stdin.flush()
+        end=time.monotonic()+8
+        while time.monotonic()<end:
+            if self.trace.exists() and b'"probe": "half-close"' in self.trace.read_bytes():
+                break
+            time.sleep(0.02)
+        else:
+            self.fail('Request was not traced before delayed-drain barrier')
+        # Two frames are deliberate: while the proxy is blocked writing the
+        # first, its native child is still writing the second into its own pipe.
+        time.sleep(1.5)
+        was_alive=self.proxy.poll() is None
+        output, errors=self.proxy.communicate(timeout=8)
+        self.assertEqual(self.proxy.returncode,7,errors.decode(errors='replace'))
+        rows=[json.loads(line) for line in output.splitlines()]
+        self.assertEqual(rows,[{'id':1,'result':'x'*(1024*1024)},
+                               {'id':2,'result':'x'*(1024*1024)}])
+        self.assertTrue(was_alive,'Proxy terminated while normal response drainage was paused')
+
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')
         self.finish(expected=7)

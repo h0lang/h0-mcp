@@ -92,18 +92,45 @@ def main(argv):
                 process.kill()
                 process.wait(timeout=3)
 
-    def child_pipe_closed():
-        try:
-            process.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            fail(RuntimeError('Child closed stdin without exiting'))
+    if os.name == 'nt':
+        import ctypes
+        import errno
+        from ctypes import wintypes
+        import msvcrt
+        # Use the documented Win32 result on this pipe from the first write.
+        # The CRT can otherwise collapse peer half-close into generic EINVAL.
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        write_file = kernel.WriteFile
+        write_file.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
+                               ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        write_file.restype = wintypes.BOOL
+        input_handle = wintypes.HANDLE(msvcrt.get_osfhandle(process.stdin.fileno()))
+
+        def write_input(data):
+            offset = 0
+            while offset < len(data):
+                chunk = data[offset:offset+65536]
+                buffer = ctypes.create_string_buffer(chunk)
+                written = wintypes.DWORD()
+                if not write_file(input_handle, buffer, len(chunk), ctypes.byref(written), None):
+                    code = ctypes.get_last_error()
+                    if code in (109, 232, 233):
+                        raise BrokenPipeError(errno.EPIPE, f'Native stdin peer closed (Win32 {code})')
+                    raise ctypes.WinError(code)
+                if not written.value:
+                    raise OSError('Native stdin write made no progress')
+                offset += written.value
+    else:
+        def write_input(data):
+            write_all(process.stdin.fileno(), data)
 
     def send(line):
         log('request', json.loads(line))
         try:
-            write_all(process.stdin.fileno(), line)
+            write_input(line)
         except BrokenPipeError:
-            child_pipe_closed()
+            # Peer stdin half-close ends only input forwarding. It may still be
+            # producing responses, so supervision must await drainage and exit.
             return False
         return True
 
@@ -127,7 +154,7 @@ def main(argv):
             try:
                 process.stdin.close()
             except BrokenPipeError:
-                child_pipe_closed()
+                pass
             except Exception as error:
                 fail(error)
             input_done.set()

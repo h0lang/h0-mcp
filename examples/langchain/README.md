@@ -6,7 +6,7 @@ Tested on Windows x64 with Python 3.13.14, LangChain 1.5.2, langchain-core 1.8.5
 
 ## Run
 
-Use an extracted working directory on D:. These PowerShell commands keep temporary and package-cache files beneath that directory.
+Change into `examples/langchain` in a checkout, or use the extracted replay directory. These PowerShell commands keep temporary and package-cache files beneath that directory.
 
 ```powershell
 $null = New-Item -ItemType Directory -Force tmp, pipcache, 'Native binary with spaces'
@@ -39,22 +39,24 @@ The traced invocation records native JSON-RPC requests and responses in `native-
 
 The C ABI and Merkle tools were discovered but not invoked. This is a Windows client/tool compatibility test, not model-driven agent performance, a latency or token benchmark, general reliability, or external adoption evidence. The project and these materials are AI-assisted.
 
-## R7 trace-proxy regression checks
+## R8 trace-proxy regression checks
 
-R7 separates supervision from blocking output. Two daemon workers use raw `os.read` and `os.write`, with unbuffered native-child pipes. Main monitors forwarding failures, completed response drainage and native exit. On input or logging failure, main cleans up only its held native child without joining a worker blocked by caller output backpressure: terminate, wait up to one second, then kill and wait up to three seconds. Standard-stream Python buffered locks are not used by the workers. Trace destinations must be regular files. Diagnostic stderr is raw, best-effort and nonblocking; a diagnostic may be dropped when its pipe is full or nonblocking mode is unavailable. The original stderr blocking flag is restored in a `finally` block because POSIX inherited descriptors can share the flag with the caller. Failure to restore is handled best-effort.
+R8 separates supervision from blocking output. Two daemon workers perform raw byte I/O with unbuffered native-child pipes. Main monitors forwarding failures, completed response drainage and native exit. On a parsing or logging failure, main cleans up only its held native child without joining a writer blocked by caller output backpressure: terminate, wait up to one second, then kill and wait up to three seconds. Workers do not use standard-stream Python buffered locks. Trace destinations must be regular files. Diagnostic stderr is raw and best-effort nonblocking, with its original blocking flag restored in `finally` because POSIX inherited descriptors may share that flag with the caller.
 
-Normal output is fully drained before successful completion. After native response EOF, the output worker physically redirects its stdout descriptor to the null device, exposing EOF to a caller that may keep its input open until then. Main still waits for the child's status. Ordinary exit codes, including 7, are preserved. POSIX signal N maps to conventional `128 + N`, so SIGTERM maps to 143; the proxy does not re-send that signal to itself. Windows status handling is unchanged. The SDK runner is unchanged.
+A native child may half-close its stdin while still producing responses. Expected peer-close ends only input forwarding; it is not a fatal event and starts no forced-exit deadline. The supervisor still waits for response drainage and the native exit code. On Windows, child stdin uses synchronous [Win32 WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile#pipes) from its first write because the CRT can collapse half-close to generic EINVAL. Only explicit Win32 peer-close codes 109, 232 and 233 are treated as BrokenPipe. Other errors remain failures; failed payloads are not retried. Other raw streams and POSIX child input use `os.write`.
 
-The standard-library regression runner starts real Python child processes and pipes. It requires no LangChain packages or native executable:
+Normal output drains completely before completion. After native response EOF, the output worker physically redirects its stdout descriptor to the null device, exposing EOF to a caller that may keep input open until then. Ordinary exit codes, including 7, are preserved. POSIX signal N maps to conventional `128 + N`, so SIGTERM maps to 143; the proxy does not re-send that signal to itself. Windows exit-status handling and the SDK runner are unchanged.
+
+The standard-library regression runner starts real Python children and pipes, without LangChain packages or a native executable:
 
 ```powershell
 py -3.13 -O -B test_trace_proxy.py
 if ($LASTEXITCODE -ne 0) { throw 'Trace proxy regression failed' }
 ```
 
-Sixteen cases retain the earlier destination, logging, malformed-input/output, EOF, native-exit and POSIX-signal checks. They also verify that a 2 MiB Python-fixture response drains completely before exit 7 and that malformed input causes bounded failure while both caller stdout and stderr are full. The latter test checks actual pipe capacities before injecting malformed input, reads neither output stream, and requires failure exit within four seconds. These large frames belong to Python proxy fixtures, not an H0 MCP frame-capacity claim.
+Seventeen cases retain the earlier destination, logging, malformed-input/output, EOF, native-exit, signal, shared-stderr-state and backpressure checks. They verify complete 2 MiB fixture response drainage, including a peer-stdin-half-close case where two 1 MiB frames remain pending and the caller deliberately waits 1.5 seconds before reading. Both full frames and exit 7 must survive. Another case fills both actual caller output pipe capacities, then requires failure exit after malformed input without reading either stream. Large frames belong to Python proxy fixtures, not an H0 MCP frame-capacity claim.
 
-Windows passed thirteen cases and skipped three POSIX-only cases. Linux WSL passed all sixteen proxy cases. The preserved R5 proxy failed the filled-pipe negative control by hanging after malformed input. Cleanup of that control uses only the held proxy process handle and pipe drainage; no PID-based signaling is used. The preserved R6 proxy additionally failed a POSIX case that retains a caller-owned stderr pipe write FD: it left that FD nonblocking after reporting an error. R7 restores the original flag and passed the same case. R7 then passed a fresh actual SDK trace run with all 20 reference comparisons. Linux results cover only proxy tests; actual LangChain SDK interoperability remains Windows-only.
+Windows passed fourteen cases and skipped three POSIX-only cases. Linux WSL passed all seventeen proxy cases. The preserved R7 proxy failed the new half-close case by terminating with 1 instead of preserving the pending responses and native exit 7. R8 passed a fresh actual SDK trace run with all 20 reference comparisons. Tests do not use PID-based cleanup. Linux results cover only proxy tests; actual LangChain SDK interoperability remains Windows-only.
 
 ## Official references
 
