@@ -53,9 +53,9 @@ Choose the commands for your operating system and run them in a directory where 
 Linux x64:
 
 ```sh
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-x64
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/SHA256SUMS.txt
-sha256sum --ignore-missing -c SHA256SUMS.txt
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-x64 &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/SHA256SUMS.txt &&
+sha256sum --ignore-missing -c SHA256SUMS.txt &&
 chmod +x h0-mcp-linux-x64
 ```
 
@@ -108,10 +108,10 @@ Use the resulting executable path in your client's stdio configuration. A JSON e
 The [prebuilt image archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-amd64-image.tar.gz) is 19,185 bytes compressed. Docker itself is not included. This option requires Docker with Linux amd64 support.
 
 ```sh
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-amd64-image.tar.gz
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-image-SHA256SUMS.txt
-sha256sum -c h0-mcp-image-SHA256SUMS.txt
-docker load --input h0-mcp-linux-amd64-image.tar.gz
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-amd64-image.tar.gz &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-image-SHA256SUMS.txt &&
+sha256sum -c h0-mcp-image-SHA256SUMS.txt &&
+docker load --input h0-mcp-linux-amd64-image.tar.gz &&
 docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.1
 ```
 
