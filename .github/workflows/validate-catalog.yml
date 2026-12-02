@@ -79,6 +79,8 @@ jobs:
         pathlib.Path('evidence/candidate-files.json').write_text(json.dumps(p,indent=2)+'\n')
 
         PY
+        # The official validator checks Prettier formatting as well as YAML syntax.
+        (cd registry && npx --yes prettier --write servers/h0-mcp/server.yaml)
     - name: Official metadata validation
       working-directory: registry
       shell: bash
