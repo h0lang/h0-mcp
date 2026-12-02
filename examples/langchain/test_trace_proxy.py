@@ -123,6 +123,79 @@ class TraceProxyTests(unittest.TestCase):
                    'os.kill(os.getpid(),signal.SIGTERM)\n')
         self.finish(expected=143)
 
+    def test_large_response_drains_before_native_exit_status(self):
+        self.start('import json\n'
+                   'frame=json.dumps({"id":1,"result":"x"*(2*1024*1024)}).encode()+b"\\n"\n'
+                   'sys.stdout.buffer.write(frame); sys.stdout.buffer.flush(); sys.exit(7)\n')
+        output, _=self.finish(expected=7)
+        self.assertEqual(json.loads(output),{'id':1,'result':'x'*(2*1024*1024)})
+        rows=[json.loads(x) for x in self.trace.read_text().splitlines()]
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['direction'],'response')
+
+    def test_malformed_input_exits_with_stdout_and_stderr_backpressure(self):
+        # Fill both actual caller pipes before sending invalid input. Neither
+        # output stream is read until the proxy has independently exited.
+        self.start('import json, os, threading\n'
+                   'threading.Thread(target=lambda:os.write(2,b"e"*(2*1024*1024)),daemon=True).start()\n'
+                   'frame=json.dumps({"id":1,"result":"x"*(2*1024*1024)}).encode()+b"\\n"\n'
+                   'sys.stdout.buffer.write(frame); sys.stdout.buffer.flush()\n'
+                   'sys.stdin.buffer.read()\n')
+        def available_and_capacity(stream):
+            if os.name == 'nt':
+                import ctypes
+                from ctypes import wintypes
+                import msvcrt
+                kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+                handle=ctypes.c_void_p(msvcrt.get_osfhandle(stream.fileno()))
+                available=wintypes.DWORD(); out_size=wintypes.DWORD(); in_size=wintypes.DWORD()
+                if not kernel.GetNamedPipeInfo(handle,None,ctypes.byref(out_size),ctypes.byref(in_size),None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if not kernel.PeekNamedPipe(handle,None,0,None,ctypes.byref(available),None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                return available.value,max(out_size.value,in_size.value)
+            import array,fcntl,termios
+            available=array.array('i',[0])
+            fcntl.ioctl(stream.fileno(),termios.FIONREAD,available,True)
+            return available[0],fcntl.fcntl(stream.fileno(),fcntl.F_GETPIPE_SZ)
+        end=time.monotonic()+8
+        full=False
+        while self.proxy.poll() is None and time.monotonic()<end:
+            out_bytes,out_capacity=available_and_capacity(self.proxy.stdout)
+            err_bytes,err_capacity=available_and_capacity(self.proxy.stderr)
+            if out_capacity>0 and err_capacity>0 and out_bytes>=out_capacity and err_bytes>=err_capacity:
+                full=True
+                break
+            time.sleep(0.02)
+        self.assertTrue(full,'Fixture did not fill both caller output pipes')
+        self.proxy.stdin.write(b'not-json\n')
+        self.proxy.stdin.flush()
+        try:
+            status=self.proxy.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            self.fail('Proxy hung under output backpressure after malformed input')
+        self.assertNotEqual(status,0,'Malformed input was ignored')
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX shared pipe file-description flags')
+    def test_diagnostic_restores_inherited_stderr_blocking_flag(self):
+        read_fd, write_fd=os.pipe()
+        try:
+            os.set_blocking(write_fd,True)
+            self.assertTrue(os.get_blocking(write_fd))
+            self.trace.mkdir()
+            # Invalid trace destination fails before any native child is started.
+            self.proxy=subprocess.Popen([sys.executable,'-O','-B',str(OPTIONS.proxy),
+                                         'unused-native',str(self.trace)],
+                                        stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                                        stderr=write_fd)
+            self.proxy.communicate(timeout=8)
+            self.assertNotEqual(self.proxy.returncode,0)
+            self.assertTrue(os.get_blocking(write_fd),
+                            'Proxy changed the caller-held stderr pipe blocking flag')
+        finally:
+            os.close(write_fd)
+            os.close(read_fd)
+
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')
         self.finish(expected=7)
