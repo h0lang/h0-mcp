@@ -63,16 +63,22 @@ def main(argv):
     log_lock = threading.Lock()
     fatal = threading.Event()
     response_done = threading.Event()
-    input_done = threading.Event()
+    input_condition = threading.Condition()
+    accepting_input = True
+    input_state = 'starting'
     failures = queue.SimpleQueue()
 
     def fail(error):
         failures.put(error)
         fatal.set()
+        with input_condition:
+            input_condition.notify_all()
 
-    def log(direction, message):
-        line = json.dumps({'process_id': os.getpid(), 'direction': direction,
-                           'message': message}, ensure_ascii=True).encode()+b'\n'
+    def log(direction, message, forwarding=None):
+        entry = {'process_id': os.getpid(), 'direction': direction, 'message': message}
+        if forwarding is not None:
+            entry['forwarding'] = forwarding
+        line = json.dumps(entry, ensure_ascii=True).encode()+b'\n'
         with log_lock:
             fd = open_trace()
             try:
@@ -124,8 +130,12 @@ def main(argv):
         def write_input(data):
             write_all(process.stdin.fileno(), data)
 
-    def send(line):
-        log('request', json.loads(line))
+    def send(line, forward=True):
+        # Request records describe admitted input, not confirmed native delivery.
+        log('request', json.loads(line),
+            forwarding='attempted' if forward else 'not-attempted-peer-closed')
+        if not forward:
+            return False
         try:
             write_input(line)
         except BrokenPipeError:
@@ -135,29 +145,51 @@ def main(argv):
         return True
 
     def forward_input():
+        nonlocal input_state
         try:
             pending = b''
             while not fatal.is_set():
+                with input_condition:
+                    if not accepting_input:
+                        return
+                    input_state = 'waiting'
+                    input_condition.notify_all()
                 chunk = os.read(0, 65536)
+                with input_condition:
+                    if not accepting_input:
+                        return
+                    # Admission precedes parsing/logging. All complete frames
+                    # in this accepted chunk resolve before the state can wait.
+                    input_state = 'processing'
                 if not chunk:
                     if pending:
                         send(pending)
                     break
                 pending += chunk
+                peer_closed = False
                 while b'\n' in pending:
                     line, pending = pending.split(b'\n', 1)
-                    if not send(line+b'\n'):
-                        return
+                    if not send(line+b'\n', forward=not peer_closed):
+                        peer_closed = True
+                if peer_closed:
+                    # Resolve all complete frames already admitted in this
+                    # chunk, but accept no more caller bytes after peer close.
+                    return
         except Exception as error:
             fail(error)
         finally:
+            with input_condition:
+                input_state = 'closing'
+                input_condition.notify_all()
             try:
                 process.stdin.close()
             except BrokenPipeError:
                 pass
             except Exception as error:
                 fail(error)
-            input_done.set()
+            with input_condition:
+                input_state = 'done'
+                input_condition.notify_all()
 
     def forward_output():
         try:
@@ -197,11 +229,17 @@ def main(argv):
                 raise RuntimeError('I/O forwarding failed') from failures.get()
             status = process.poll()
             if status is not None and response_done.is_set():
-                input_done.wait(timeout=0.1)
-                if fatal.is_set():
-                    continue
-                completed = True
-                return 128-status if os.name == 'posix' and status < 0 else status
+                with input_condition:
+                    # Closing admission and observing input state are atomic.
+                    # A blocked caller read must not delay native exit, whereas
+                    # accepted parsing/logging/closing must resolve first.
+                    accepting_input = False
+                    if input_state in ('waiting', 'done'):
+                        if fatal.is_set():
+                            continue
+                        completed = True
+                        return 128-status if os.name == 'posix' and status < 0 else status
+                    input_condition.wait(timeout=0.01)
             fatal.wait(timeout=0.01)
     finally:
         if not completed:

@@ -230,6 +230,62 @@ class TraceProxyTests(unittest.TestCase):
                                {'id':2,'result':'x'*(1024*1024)}])
         self.assertTrue(was_alive,'Proxy terminated while normal response drainage was paused')
 
+    def start_slow_trace_fixture(self, fail_after_delay=False):
+        marker=self.root/'trace-admitted'
+        exiting=self.root/'native-exiting'
+        written=self.root/'trace-written'
+        failed=self.root/'trace-failed'
+        wrapper=self.root/'real-write-wrapper.py'
+        # Only the trace-file write is wrapped. Popen children, native pipes and
+        # all successful writes remain real OS operations.
+        code=("import os,runpy,stat,sys,time\nfrom pathlib import Path\n"
+              "original=os.write\nintercepted=False\n"
+              "def delayed_write(fd,data):\n global intercepted\n"
+              " if not intercepted and stat.S_ISREG(os.fstat(fd).st_mode) and b'\"direction\": \"request\"' in bytes(data):\n"
+              "  intercepted=True\n"
+              f"  Path({str(marker)!r}).write_text('admitted')\n"
+              "  end=time.monotonic()+8\n"
+              f"  while not Path({str(exiting)!r}).exists():\n"
+              "   if time.monotonic()>end: raise RuntimeError('Native fixture did not exit')\n"
+              "   time.sleep(.01)\n"
+              "  time.sleep(.6)\n"
+              +(f"  Path({str(failed)!r}).write_text('failure reached')\n  raise OSError('injected delayed trace write failure')\n" if fail_after_delay else '')
+              +" result=original(fd,data)\n"
+              +f" if intercepted: Path({str(written)!r}).write_text('written')\n"
+              +" return result\nos.write=delayed_write\n"
+              +"proxy=sys.argv[1]\nsys.argv=sys.argv[1:]\nrunpy.run_path(proxy,run_name='__main__')\n")
+        wrapper.write_text(code,encoding='utf-8')
+        child=('import sys,time\nfrom pathlib import Path\n'
+               'end=time.monotonic()+8\n'
+               f'while not Path({str(marker)!r}).exists():\n'
+               ' if time.monotonic()>end: sys.exit(99)\n'
+               ' time.sleep(.01)\n'
+               f'Path({str(exiting)!r}).write_text("exiting")\n'
+               'sys.exit(0)\n')
+        self.proxy=subprocess.Popen([sys.executable,'-O','-B',str(wrapper),
+                                     str(OPTIONS.proxy),sys.executable,str(self.trace),
+                                     '-u','-c',child],stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+
+    def test_admitted_slow_trace_write_finishes_before_native_status(self):
+        self.start_slow_trace_fixture()
+        # Both complete requests enter the caller pipe in one small write.
+        output, _=self.finish(b'{"id":17,"probe":"slow-trace"}\n'
+                              b'{"id":19,"probe":"same-admitted-chunk"}\n')
+        self.assertEqual(output,b'')
+        rows=[json.loads(x) for x in self.trace.read_text().splitlines()]
+        self.assertEqual(len(rows),2,'Admitted request trace was lost after native exit')
+        self.assertEqual([x['message'] for x in rows],
+                         [{'id':17,'probe':'slow-trace'},
+                          {'id':19,'probe':'same-admitted-chunk'}])
+        self.assertEqual(rows[1]['forwarding'],'not-attempted-peer-closed')
+        self.assertTrue((self.root/'trace-written').exists())
+
+    def test_admitted_delayed_trace_failure_overrides_native_success(self):
+        self.start_slow_trace_fixture(fail_after_delay=True)
+        self.finish(b'{"id":18,"probe":"slow-trace-failure"}\n',expected=1)
+        self.assertTrue((self.root/'trace-failed').exists())
+
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')
         self.finish(expected=7)
@@ -270,11 +326,17 @@ class TraceProxyTests(unittest.TestCase):
                         'Proxy waited for self-expiry instead of bounded kill escalation')
 
     def test_child_stdout_EOF_reaches_caller_before_caller_stdin_EOF(self):
+        ready=self.root/'native-stdout-closed'
         self.start('import os\n'
                    'sink=os.open(os.devnull,os.O_WRONLY)\n'
                    'os.dup2(sink,sys.stdout.fileno()); os.close(sink)\n'
+                   f'Path({str(ready)!r}).write_text("closed")\n'
                    'sys.stdin.buffer.read()\n'
                    'sys.exit(7)\n')
+        end=time.monotonic()+8
+        while not ready.exists() and self.proxy.poll() is None and time.monotonic()<end:
+            time.sleep(.02)
+        self.assertTrue(ready.exists(),'Native stdout EOF fixture did not become ready')
         output=queue.Queue()
         def read_response_EOF():
             try:
