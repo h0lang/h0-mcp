@@ -16,7 +16,7 @@ permissions:
 jobs:
   linux-x64:
     if: github.event_name != 'pull_request_review' || github.event.pull_request.base.ref == 'main'
-    name: Linux x64 (Build + Protocol Tests + Benchmark)
+    name: ${{ github.event_name == 'pull_request_review' && github.event.pull_request.base.ref != 'main' && 'Out-of-scope review Linux x64 (Build + Protocol Tests + Benchmark)' || 'Linux x64 (Build + Protocol Tests + Benchmark)' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +44,7 @@ jobs:
 
   windows-x64:
     if: github.event_name != 'pull_request_review' || github.event.pull_request.base.ref == 'main'
-    name: Windows x64 (Build + Protocol Tests)
+    name: ${{ github.event_name == 'pull_request_review' && github.event.pull_request.base.ref != 'main' && 'Out-of-scope review Windows x64 (Build + Protocol Tests)' || 'Windows x64 (Build + Protocol Tests)' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,7 @@ jobs:
           path: h0-mcp.exe
 
   released-container:
-    name: Released container compatibility
+    name: ${{ github.event_name == 'pull_request_review' && github.event.pull_request.base.ref != 'main' && 'Out-of-scope review Released container compatibility' || 'Released container compatibility' }}
     needs: [release]
     if: (github.event_name != 'pull_request_review' || github.event.pull_request.base.ref == 'main') && (always() && !cancelled() && (needs.release.result == 'success' || (needs.release.result == 'skipped' && !startsWith(github.ref, 'refs/tags/'))))
     runs-on: ubuntu-latest
