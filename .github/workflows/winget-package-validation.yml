@@ -1,0 +1,37 @@
+name: WinGet portable package validation
+on:
+  push:
+    branches: [codex/validate-winget-package]
+permissions:
+  contents: read
+jobs:
+  portable-install:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate, install and exercise the released package
+        shell: pwsh
+        run: |
+          function Invoke-WinGet {
+            & winget @args
+            if ($LASTEXITCODE -ne 0) { throw "WinGet failed with code $LASTEXITCODE" }
+          }
+          Invoke-WinGet --version
+          Invoke-WinGet validate --manifest package/winget --disable-interactivity
+          Invoke-WinGet settings --enable LocalManifestFiles
+          $destination = Join-Path $env:RUNNER_TEMP 'H0 MCP portable'
+          Invoke-WinGet install --manifest package/winget --scope user --location $destination --disable-interactivity
+          $binary = Get-ChildItem -LiteralPath $destination -Filter '*.exe' -Recurse -File
+          if (@($binary).Count -ne 1) { throw 'Expected one installed executable' }
+          if ((Get-FileHash -LiteralPath $binary.FullName -Algorithm SHA256).Hash -ne '444A2AAEC0D013DC9A0292710C1D04762B06CA7E2BA5AFF5B9414874170A2FE1') {
+            throw 'Installed executable hash mismatch'
+          }
+          python -B tests/test-protocol.py $binary.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'MCP protocol tests failed' }
+          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft/WinGet/Links/h0-mcp.exe'
+          if (-not (Test-Path -LiteralPath $alias)) { throw 'WinGet command alias is missing' }
+          python -B tests/test-protocol.py $alias
+          if ($LASTEXITCODE -ne 0) { throw 'WinGet alias protocol tests failed' }
