@@ -80,7 +80,7 @@ jobs:
 
         PY
         # The official validator checks Prettier formatting as well as YAML syntax.
-        npx --yes prettier --write registry/servers/h0-mcp/server.yaml
+        (cd registry && npx --yes prettier --write servers/h0-mcp/server.yaml)
     - name: Official metadata validation
       working-directory: registry
       shell: bash
