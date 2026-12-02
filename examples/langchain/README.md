@@ -39,6 +39,21 @@ The traced invocation records native JSON-RPC requests and responses in `native-
 
 The C ABI and Merkle tools were discovered but not invoked. This is a Windows client/tool compatibility test, not model-driven agent performance, a latency or token benchmark, general reliability, or external adoption evidence. The project and these materials are AI-assisted.
 
+## R2 trace-proxy regression checks
+
+R2 fixes error handling in the optional trace proxy: input-forwarding exceptions reach the main process, child stdin is closed on forwarding completion or failure, and the native child's exit code is preserved. Logging or malformed-frame failures terminate only the proxy's own native child. The SDK runner is unchanged.
+
+The standard-library regression runner starts real Python subprocesses and pipes. It needs no LangChain packages or native executable:
+
+```powershell
+py -3.13 -O -B test_trace_proxy.py
+if ($LASTEXITCODE -ne 0) { throw 'Trace proxy regression failed' }
+```
+
+Nine tests cover a directory or missing parent as the trace destination, a destination becoming unwritable after child start, malformed input, malformed child output, child exit 7, exit before caller EOF, normal byte echo, and final input without a newline. The fixed proxy passed 9/9 on Windows and on the existing Linux WSL environment. These Linux results cover the proxy tests only; the actual LangChain SDK trial remains Windows-only.
+
+The preserved old proxy failed six of the same nine cases: four input/logging hangs and two child-exit-status cases. Its original source was not edited; a fixture launcher only substituted a real Python child command to accommodate its older two-argument interface. The modified proxy was then used in a fresh `-O -B` SDK trace run, which passed all 20 reference comparisons. No PID-based cleanup is used by the tests: cleanup uses only the held proxy process handle and pipe closure.
+
 ## Official references
 
 - [LangChain MCPAdapter](https://docs.langchain.com/oss/python/langchain/mcp)

@@ -1,0 +1,135 @@
+"""Real subprocess/pipe regression tests for the JSON-lines trace proxy.
+
+Run: python -B test_trace_proxy.py [--proxy PATH] [--legacy-fixture-launcher]
+The optional legacy launcher only substitutes a Python fixture command for the
+native executable. It retains real Popen children and pipes, and lets an older
+two-argument proxy participate without altering that preserved source file.
+"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+PARSER = argparse.ArgumentParser()
+PARSER.add_argument('--proxy', type=Path, default=Path(__file__).with_name('trace-mcp.py'))
+PARSER.add_argument('--legacy-fixture-launcher', action='store_true')
+OPTIONS, UNITTEST_ARGS = PARSER.parse_known_args()
+BOOTSTRAP = '''import runpy, subprocess, sys
+proxy, trace, child = sys.argv[1:]
+original = subprocess.Popen
+def launch(command, *args, **kwargs):
+    if command == ['h0-owned-test-fixture']:
+        command = [sys.executable, '-u', '-c', child]
+    return original(command, *args, **kwargs)
+subprocess.Popen = launch
+sys.argv = [proxy, 'h0-owned-test-fixture', trace]
+runpy.run_path(proxy, run_name='__main__')
+'''
+
+
+class TraceProxyTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='trace proxy ')
+        self.root = Path(self.temporary.name)
+        self.trace = self.root / 'trace.jsonl'
+        self.proxy = None
+
+    def tearDown(self):
+        if self.proxy is not None and self.proxy.poll() is None:
+            self.proxy.kill()
+            self.proxy.communicate(timeout=3)
+        for stream in (getattr(self.proxy, 'stdin', None),
+                       getattr(self.proxy, 'stdout', None),
+                       getattr(self.proxy, 'stderr', None)):
+            if stream is not None:
+                stream.close()
+        self.temporary.cleanup()
+
+    def start(self, body, trace=None):
+        child = 'import sys\nfrom pathlib import Path\n' + body
+        trace = self.trace if trace is None else trace
+        if OPTIONS.legacy_fixture_launcher:
+            command = [sys.executable, '-O', '-B', '-c', BOOTSTRAP,
+                       str(OPTIONS.proxy), str(trace), child]
+        else:
+            command = [sys.executable, '-O', '-B', str(OPTIONS.proxy),
+                       sys.executable, str(trace), '-u', '-c', child]
+        self.proxy = subprocess.Popen(command, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def finish(self, payload=b'', expected=0):
+        try:
+            output, errors = self.proxy.communicate(payload, timeout=8)
+        except subprocess.TimeoutExpired:
+            self.proxy.kill()
+            self.proxy.communicate(timeout=3)
+            self.fail('Trace proxy hung instead of terminating within 8 seconds')
+        if expected == 'failure':
+            self.assertNotEqual(self.proxy.returncode, 0, errors.decode(errors='replace'))
+        else:
+            self.assertEqual(self.proxy.returncode, expected, errors.decode(errors='replace'))
+        return output, errors
+
+    def test_normal_echo_and_EOF_closes_child_stdin(self):
+        self.start('for line in sys.stdin.buffer:\n sys.stdout.buffer.write(line); sys.stdout.buffer.flush()\n')
+        payload=b'{"id":1,"value":"hello"}\n'
+        output, _ = self.finish(payload)
+        self.assertEqual(output, payload)
+        rows=[json.loads(x) for x in self.trace.read_text().splitlines()]
+        self.assertEqual([x['direction'] for x in rows], ['request','response'])
+        self.assertEqual(rows[0]['message'], rows[1]['message'])
+
+    def test_final_input_without_newline(self):
+        self.start('for line in sys.stdin.buffer:\n sys.stdout.buffer.write(line); sys.stdout.buffer.flush()\n')
+        output, _ = self.finish(b'{"id":2}')
+        self.assertEqual(json.loads(output), {'id':2})
+
+    def test_trace_destination_directory(self):
+        self.trace.mkdir()
+        self.start('sys.stdin.read()\n')
+        self.finish(b'{"id":1}\n', expected='failure')
+
+    def test_trace_destination_missing_parent(self):
+        self.start('sys.stdin.read()\n', self.root/'absent'/'trace.jsonl')
+        self.finish(b'{"id":1}\n', expected='failure')
+
+    def test_trace_write_failure_after_start_releases_stdout(self):
+        self.trace.touch()
+        ready=self.root/'ready'
+        self.start(f'Path({str(self.trace)!r}).rename({str(self.trace)+".old"!r})\n'
+                   f'Path({str(self.trace)!r}).mkdir()\n'
+                   f'Path({str(ready)!r}).write_text("ready")\n'
+                   'sys.stdin.read()\n')
+        end=time.monotonic()+8
+        while not ready.exists() and self.proxy.poll() is None and time.monotonic()<end:
+            time.sleep(0.02)
+        self.assertTrue(ready.exists(), 'Fixture did not become ready')
+        self.finish(b'{"id":1}\n', expected='failure')
+
+    def test_malformed_input_terminates_waiting_child(self):
+        self.start('sys.stdin.read()\n')
+        self.finish(b'not-json\n', expected='failure')
+
+    def test_child_exit_seven_propagates(self):
+        self.start('sys.exit(7)\n')
+        self.finish(expected=7)
+
+    def test_child_exit_without_waiting_for_caller_EOF(self):
+        self.start('sys.exit(7)\n')
+        try:
+            status=self.proxy.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            self.fail('Proxy waited for caller stdin after child exit')
+        self.assertEqual(status,7)
+
+    def test_malformed_child_output_terminates_child(self):
+        self.start('sys.stdout.write("not-json\\n"); sys.stdout.flush(); sys.stdin.read()\n')
+        self.finish(b'{"id":1}\n', expected='failure')
+
+
+if __name__ == '__main__':
+    unittest.main(argv=[sys.argv[0], *UNITTEST_ARGS], verbosity=2)
