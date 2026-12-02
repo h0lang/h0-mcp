@@ -32,9 +32,20 @@ jobs:
         shell: pwsh
         env:
           H0_SNAPSHOT_SHA: ${{ inputs.merge_sha }}
+          H0_SNAPSHOT_BASE: ${{ github.sha }}
         run: |
           if ((git rev-parse HEAD) -ine $env:H0_SNAPSHOT_SHA) {
             throw 'Checked-out commit differs from merge_sha'
+          }
+          $parents = @()
+          $commitHeaders = git cat-file -p HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect immutable commit' }
+          foreach ($line in $commitHeaders) {
+            if ($line -eq '') { break }
+            if ($line -cmatch '^parent ([0-9a-f]{40})$') { $parents += $Matches[1] }
+          }
+          if ($parents.Count -ne 2 -or $parents[0] -ine $env:H0_SNAPSHOT_BASE) {
+            throw 'Snapshot must be a two-parent merge based on the workflow source commit'
           }
       - uses: actions/checkout@v4
         with:
@@ -72,9 +83,20 @@ jobs:
         shell: pwsh
         env:
           H0_SNAPSHOT_SHA: ${{ inputs.merge_sha }}
+          H0_SNAPSHOT_BASE: ${{ github.sha }}
         run: |
           if ((git rev-parse HEAD) -ine $env:H0_SNAPSHOT_SHA) {
             throw 'Checked-out commit differs from merge_sha'
+          }
+          $parents = @()
+          $commitHeaders = git cat-file -p HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect immutable commit' }
+          foreach ($line in $commitHeaders) {
+            if ($line -eq '') { break }
+            if ($line -cmatch '^parent ([0-9a-f]{40})$') { $parents += $Matches[1] }
+          }
+          if ($parents.Count -ne 2 -or $parents[0] -ine $env:H0_SNAPSHOT_BASE) {
+            throw 'Snapshot must be a two-parent merge based on the workflow source commit'
           }
       - uses: actions/checkout@v4
         with:
@@ -109,9 +131,20 @@ jobs:
         shell: pwsh
         env:
           H0_SNAPSHOT_SHA: ${{ inputs.merge_sha }}
+          H0_SNAPSHOT_BASE: ${{ github.sha }}
         run: |
           if ((git rev-parse HEAD) -ine $env:H0_SNAPSHOT_SHA) {
             throw 'Checked-out commit differs from merge_sha'
+          }
+          $parents = @()
+          $commitHeaders = git cat-file -p HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect immutable commit' }
+          foreach ($line in $commitHeaders) {
+            if ($line -eq '') { break }
+            if ($line -cmatch '^parent ([0-9a-f]{40})$') { $parents += $Matches[1] }
+          }
+          if ($parents.Count -ne 2 -or $parents[0] -ine $env:H0_SNAPSHOT_BASE) {
+            throw 'Snapshot must be a two-parent merge based on the workflow source commit'
           }
       - name: Verify Linux amd64 container and protocol
         shell: bash
