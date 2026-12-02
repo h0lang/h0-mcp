@@ -115,6 +115,27 @@ In a client session, ask it to use `h0_base64` with the input `H0!`. The expecte
 
 With Copilot selected as the session target, run **MCP: Add Server** from the Command Palette. Select **Command (stdio)**, enter the absolute path to the verified executable, name it `h0-native`, and select **Global**, then **Copilot Global**. Use the Base64 example above to check the connection. [VS Code MCP guide](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
 
+### Goose
+
+Goose can start the released executable as a stdio extension. Use an existing Goose provider configuration with a model that supports tool calls.
+
+Windows x64 (PowerShell 7.3 or later)
+
+```powershell
+$PSNativeCommandArgumentPassing = 'Standard'
+$h0Mcp = (Resolve-Path '.\h0-mcp-windows-x64.exe').Path
+$extension = 'h0native:"{0}"' -f $h0Mcp
+goose run --no-profile --with-extension $extension --text 'Use h0_base64 to encode H0! and return the tool result.'
+```
+
+The expected Base64 result is `SDAh`. The `--no-profile` option loads only the specified H0 extension for this run.
+
+The verified local configuration used Goose 1.61.1, Qwen3-4B Q4_K_M, llama.cpp b12925 Vulkan, and an RTX 4070 SUPER on Windows x64. Qwen3 completed a Base64 call and a second trial that passed the Base64 result into the SHA-256 tool. Native MCP requests and responses were recorded, and the final checksum matched Python's hashlib. This covers those tasks on that configuration.
+
+Download the [Windows replay kit](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-goose-local-trial-windows-x64.zip) and [SHA-256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-goose-trial-SHA256SUMS.txt) for the runner and setup instructions. The [two-tool call record](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-goose-qwen3-base64-sha256-record.json) includes the exact prompt and expected checksum. Model and executable downloads are separate.
+
+Qwen2.5-Coder 3B did not complete the same Base64 operation in the tested setup. Select a tool-capable model and verify its actual calls. The [Goose integration discussion](https://github.com/aaif-goose/goose/discussions/13996) contains the trial details and welcomes first-use reports.
+
 ### Other stdio clients
 
 For clients using the `mcpServers` JSON format, set an absolute path to the executable. This is a configuration fragment to merge with the client's existing server settings, rather than a replacement for the entire settings file:
