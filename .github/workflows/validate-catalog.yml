@@ -1,0 +1,188 @@
+name: Docker Catalog candidate validation
+'on':
+  workflow_dispatch:
+    inputs:
+      candidate_json:
+        description: JSON object from reviewed candidate-files.json; only fixed H0 metadata is accepted
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: https://proxy.golang.org
+      GOSUMDB: sum.golang.org
+    steps:
+    - name: Checkout pinned official Docker Registry
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: docker/mcp-registry
+        ref: 7acac061940d9b3d6bbfc7dd26b1e9c2ee17b15c
+        path: registry
+        persist-credentials: false
+    - name: Install pinned Go
+      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+      with:
+        go-version: 1.27.4
+        check-latest: false
+        cache: false
+    - name: Verify host and install pinned Task
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(uname -m)" = x86_64
+        test "$(go env GOHOSTARCH)" = amd64
+        test "$(go env GOVERSION)" = go1.27.4
+        docker version
+        test "$(docker info --format '{{.OSType}}')" = linux
+        case "$(docker info --format '{{.Architecture}}')" in x86_64|amd64) ;; *) exit 1 ;; esac
+        docker buildx version
+        mkdir -p evidence "$RUNNER_TEMP/catalog-tmp"
+        printf 'TMPDIR=%s\n' "$RUNNER_TEMP/catalog-tmp" >> "$GITHUB_ENV"
+        go install github.com/go-task/task/v3/cmd/task@v3.45.5
+        printf '%s/bin\n' "$(go env GOPATH)" >> "$GITHUB_PATH"
+        go version -m "$(go env GOPATH)/bin/task" | tee evidence/task-build-info.txt
+        grep -F 'github.com/go-task/task/v3' evidence/task-build-info.txt | grep -F 'v3.45.5'
+    - name: Materialize reviewed candidate in temporary checkout
+      shell: bash
+      env:
+        CANDIDATE_JSON: ${{ inputs.candidate_json }}
+      run: |
+        python3 - <<'PY'
+        import json, os, pathlib, re
+        p=json.loads(os.environ['CANDIDATE_JSON'])
+        assert set(p)=={'server','tools','readme'}
+        s=p['server']
+        assert set(s)=={'name','image','type','meta','about','source'}
+        assert s['name']=='h0-mcp' and s['type']=='server' and s['image']=='mcp/h0-mcp'
+        assert set(s['source'])=={'project','commit'}
+        assert s['source']['project']=='https://github.com/h0lang/h0-mcp'
+        # This source revision already passed H0's native/container CI. Candidate input cannot select executable code.
+        assert s['source']['commit']=='7912aebf127a3aeea7ada3a03eec8dc97c626169'
+        assert isinstance(s['meta'],dict) and isinstance(s['about'],dict)
+        assert isinstance(p['readme'],str) and len(p['readme'])<20000
+        assert isinstance(p['tools'],list) and len(p['tools'])==4
+        assert {t['name'] for t in p['tools']}=={'h0_sha256','h0_base64','h0_merkle_root','h0_cabi_layout'}
+        for tool in p['tools']:
+            assert set(tool)=={'name','description','arguments'}
+            for argument in tool['arguments']:
+                assert set(argument)=={'name','type','desc'}
+        d=pathlib.Path('registry/servers/h0-mcp');d.mkdir(parents=True,exist_ok=True)
+        # JSON is a YAML subset. No YAML parser or executable input is needed here.
+        (d/'server.yaml').write_text(json.dumps(s,indent=2)+'\n')
+        (d/'tools.json').write_text(json.dumps(p['tools'],indent=2)+'\n')
+        (d/'readme.md').write_text(p['readme'])
+        pathlib.Path('evidence/candidate-files.json').write_text(json.dumps(p,indent=2)+'\n')
+
+        PY
+    - name: Official metadata validation
+      working-directory: registry
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        task validate -- --name h0-mcp 2>&1 | tee ../evidence/validate.log
+    - name: Official build and runtime discovery without static tools
+      working-directory: registry
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The official builder does not forward DOCKER_DEFAULT_PLATFORM; the amd64 host check is required.
+        task build -- --tools h0-mcp 2>&1 | tee ../evidence/build-with-static-metadata.log
+        mv servers/h0-mcp/tools.json "$RUNNER_TEMP/h0-candidate-tools.json"
+        trap 'mv "$RUNNER_TEMP/h0-candidate-tools.json" servers/h0-mcp/tools.json' EXIT
+        # tools.json absent: official build --tools must perform actual runtime discovery.
+        task build -- --tools h0-mcp 2>&1 | tee ../evidence/build-with-runtime-discovery.log
+    - name: Verify actual image platform and restricted container protocol
+      shell: bash
+      run: |
+        python3 - <<'PY'
+        import json, subprocess, pathlib, hashlib, struct
+        out=pathlib.Path('evidence')
+        image='mcp/h0-mcp'
+        metadata=json.loads(subprocess.check_output(['docker','image','inspect',image]))[0]
+        assert metadata['Os']=='linux' and metadata['Architecture']=='amd64', metadata
+        assert metadata['Config']['Entrypoint']==['/h0-mcp']
+        assert metadata['Config'].get('Cmd') in (None,[])
+        assert metadata['Config']['User']=='65532:65532'
+        (out/'image-inspect.json').write_text(json.dumps(metadata,indent=2))
+        cid=subprocess.check_output(['docker','create','--platform=linux/amd64',image],text=True).strip()
+        try:
+            subprocess.run(['docker','cp',cid+':/h0-mcp',str(out/'h0-mcp.elf')],check=True)
+        finally:
+            subprocess.run(['docker','rm',cid],check=True)
+        binary=(out/'h0-mcp.elf').read_bytes()
+        assert binary[:6]==b'\x7fELF\x02\x01'
+        assert struct.unpack_from('<H',binary,18)[0]==62, 'ELF must be x86-64'
+        assert hashlib.sha256(binary).hexdigest()=='69d1e325ceaa4b49588b798302ba50594794fee0301a4a6ab43ca2e341fb9421'
+        cmd=['docker','run','--rm','-i','--platform=linux/amd64','--network=none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--memory=64m','--pids-limit=32',image]
+        def run(messages):
+            r=subprocess.run(cmd,input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,check=True)
+            return [json.loads(x) for x in r.stdout.decode().splitlines() if x.strip()]
+        messages=[{'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'catalog-ci','version':'1'}}},{'jsonrpc':'2.0','method':'notifications/initialized'},{'jsonrpc':'2.0','id':2,'method':'ping'},{'jsonrpc':'2.0','id':3,'method':'tools/list'}]
+        for i,name,args in [(4,'h0_sha256',{'input':'H0'}),(5,'h0_base64',{'input':'H0!'}),(6,'h0_merkle_root',{'source':'0checksum 0\n'}),(7,'h0_cabi_layout',{'fields':'1,4,8,8'})]:
+            messages.append({'jsonrpc':'2.0','id':i,'method':'tools/call','params':{'name':name,'arguments':args}})
+        messages += [{'jsonrpc':'2.0','id':8,'method':'unknown_method'},{'jsonrpc':'2.0','id':9,'method':'tools/call','params':{'name':'no_such_tool','arguments':{}}}]
+        r=run(messages);assert len(r)==9
+        res={x['id']:x for x in r}
+        assert res[1]['result']['serverInfo']['name']=='h0-mcp'
+        assert res[1]['result']['protocolVersion']=='2024-11-05'
+        assert res[2]['result']=={}
+        tools=res[3]['result']['tools']; assert len(tools)==4
+        candidate=json.loads((out/'candidate-files.json').read_text())
+        assert {x['name'] for x in tools}=={x['name'] for x in candidate['tools']}
+        verified=[]
+        for actual in tools:
+            assert set(actual)=={'name','description','inputSchema'}
+            schema=actual['inputSchema']
+            assert set(schema)=={'type','properties','required'} and schema['type']=='object'
+            assert set(schema['required'])==set(schema['properties'])
+            arguments=[]
+            for name, prop in sorted(schema['properties'].items()):
+                assert set(prop)=={'type'} and prop['type']=='string'
+                arguments.append({'name':name,'type':prop['type'],'desc':name})
+            verified.append({'name':actual['name'],'description':actual['description'],'arguments':arguments})
+        assert sorted(verified,key=lambda x:x['name'])==sorted(candidate['tools'],key=lambda x:x['name'])
+        # Publish only metadata derived from the verified runtime, never unchecked candidate fields.
+        pathlib.Path('registry/servers/h0-mcp/tools.json').write_text(json.dumps(verified,indent=2)+'\n')
+        (out/'verified-catalog-tools.json').write_text(json.dumps(verified,indent=2)+'\n')
+        assert res[4]['result']['content'][0]['text']==hashlib.sha256(b'H0').hexdigest()
+        assert res[5]['result']['content'][0]['text']=='SDAh'
+        merkle=res[6]['result']['content'][0]['text']
+        assert merkle.startswith('root ') and 'sections=1' in merkle
+        assert res[7]['result']['content'][0]['text']=='size=24 offsets=[0,4,8,16]'
+        assert res[8]['error']['code']==-32601 and res[9]['error']['code']==-32602
+        bad=[{'jsonrpc':'2.0','id':{'bad':1},'method':'ping'},{'jsonrpc':'2.0','id':1,'method':'ping','pad':'A'*70000},{'jsonrpc':'2.0','id':'ok','method':'ping'}]
+        b=run(bad);assert len(b)==3
+        assert b[0]['error']['code']==-32600 and b[1]['error']['code']==-32600
+        assert b[2]['id']=='ok' and b[2]['result']=={}
+        (out/'protocol-responses.json').write_text(json.dumps(r,indent=2))
+        (out/'malformed-responses.json').write_text(json.dumps(b,indent=2))
+        (out/'runtime-tools.json').write_text(json.dumps(tools,indent=2))
+        (out/'summary.json').write_text(json.dumps({'platform':'linux/amd64','elf_machine':62,'release_package_version':'0.1.1','reported_server_info':res[1]['result']['serverInfo'],'protocol_version':res[1]['result']['protocolVersion'],'protocol_responses':9,'malformed_frame_responses':3,'tool_calls':4,'catalog_listing_approved':False,'desktop_ui_tested':False},indent=2))
+        print('Passed Linux amd64 ELF hash, real handshake, four tool calls, errors, malformed frames, and candidate schema checks.')
+
+        PY
+    - name: Generate official local catalog
+      working-directory: registry
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        task catalog -- h0-mcp 2>&1 | tee ../evidence/catalog.log
+        test -s catalogs/h0-mcp/catalog.yaml
+        cp catalogs/h0-mcp/catalog.yaml ../evidence/catalog.yaml
+    - name: Upload validation evidence only
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: h0-docker-catalog-validation
+        path: evidence/
+        if-no-files-found: warn
+        retention-days: 7
