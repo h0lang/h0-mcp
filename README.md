@@ -77,6 +77,46 @@ The Windows checksum is pinned to this release. The release also publishes [SHA2
 
 The server communicates through stdin and stdout. An interactive launch waits for MCP messages; it does not open a browser or listen on a network port.
 
+### Claude Code and GitHub Copilot CLI
+
+After [verifying the released executable](#install-a-released-executable), run the commands for your installed client from the directory containing the executable. Both examples register the server in your user configuration so it is available across projects.
+
+Windows x64 (PowerShell)
+
+```powershell
+$h0Mcp = (Resolve-Path '.\h0-mcp-windows-x64.exe').Path
+
+# Claude Code
+claude mcp add --scope user --transport stdio h0-native -- "$h0Mcp"
+claude mcp get h0-native
+
+# GitHub Copilot CLI
+copilot mcp add h0-native -- "$h0Mcp"
+copilot mcp get h0-native
+```
+
+Linux x64
+
+```sh
+h0_mcp="$(pwd -P)/h0-mcp-linux-x64"
+
+# Claude Code
+claude mcp add --scope user --transport stdio h0-native -- "$h0_mcp"
+claude mcp get h0-native
+
+# GitHub Copilot CLI
+copilot mcp add h0-native -- "$h0_mcp"
+copilot mcp get h0-native
+```
+
+In a client session, ask it to use `h0_base64` with the input `H0!`. The expected result is `SDAh`. See the client guides for available settings. [Claude Code MCP guide](https://code.claude.com/docs/en/mcp) [GitHub Copilot CLI MCP guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)
+
+### GitHub Copilot in VS Code
+
+With Copilot selected as the session target, run **MCP: Add Server** from the Command Palette. Select **Command (stdio)**, enter the absolute path to the verified executable, name it `h0-native`, and select **Global**, then **Copilot Global**. Use the Base64 example above to check the connection. [VS Code MCP guide](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
+
+### Other stdio clients
+
 For clients using the `mcpServers` JSON format, set an absolute path to the executable. This is a configuration fragment to merge with the client's existing server settings, rather than a replacement for the entire settings file:
 
 ```json
