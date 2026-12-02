@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.h0lang/h0-mcp",
+  "title": "H0 Native Tools (x64)",
+  "description": "Native local SHA-256, Base64, H0 Merkle root and C ABI layout tools for Windows and Linux x64.",
+  "version": "0.1.1",
+  "websiteUrl": "https://h0lang.com",
+  "repository": {
+    "url": "https://github.com/h0lang/h0-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-x64.mcpb",
+      "fileSha256": "52b71a3ffd2c55779bbe40fee32fe036b186cb0a33e1d0c485480fecceb37364",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+name: Publish MCP Registry metadata
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'h0lang/h0-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the released native bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, io, json, urllib.request, zipfile
+          server = json.load(open('server.json', encoding='utf-8'))
+          package, = server['packages']
+          assert package['identifier'].startswith('https://github.com/h0lang/h0-mcp/releases/download/')
+          with urllib.request.urlopen(package['identifier'], timeout=60) as response:
+              data = response.read(10485761)
+          assert len(data) <= 10485760
+          assert hashlib.sha256(data).hexdigest() == package['fileSha256']
+          with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+              assert bundle.testzip() is None
+              manifest = json.loads(bundle.read('manifest.json'))
+              assert manifest['name'] == 'h0-mcp'
+              assert manifest['version'] == server['version']
+              assert manifest['server']['type'] == 'binary'
+              for name in ('server/h0-mcp', 'server/h0-mcp.exe', 'LICENSE', 'PROVENANCE.json'):
+                  assert name in bundle.namelist()
+          print('Release bundle hash and manifest verified')
+          PY
+      - name: Install signature verifier
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6
+      - name: Download and authenticate the pinned publisher
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      - name: Validate registry metadata
+        run: ./mcp-publisher validate server.json
+      - name: Authenticate with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+      - name: Publish the released server version
+        run: ./mcp-publisher publish server.json
