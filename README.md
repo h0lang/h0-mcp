@@ -119,9 +119,10 @@ With Copilot selected as the session target, run **MCP: Add Server** from the Co
 
 Goose can start the released executable as a stdio extension. Use an existing Goose provider configuration with a model that supports tool calls.
 
-Windows x64 (PowerShell)
+Windows x64 (PowerShell 7.3 or later)
 
 ```powershell
+$PSNativeCommandArgumentPassing = 'Standard'
 $h0Mcp = (Resolve-Path '.\h0-mcp-windows-x64.exe').Path
 $extension = 'h0native:"{0}"' -f $h0Mcp
 goose run --no-profile --with-extension $extension --text 'Use h0_base64 to encode H0! and return the tool result.'
