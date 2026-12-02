@@ -12,6 +12,7 @@ The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, B
 ## Download and discovery
 
 - [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.1): `io.github.h0lang/h0-mcp`, version `0.1.1`.
+- [Glama source listing](https://glama.ai/mcp/servers/h0lang/h0-mcp).
 - [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-x64): 47,647 bytes.
 - [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe): 49,152 bytes.
 - [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-x64.mcpb): 29,547 bytes, containing both executables, a manifest, license and source-asset hashes.
