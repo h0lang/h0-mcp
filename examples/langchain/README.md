@@ -39,20 +39,20 @@ The traced invocation records native JSON-RPC requests and responses in `native-
 
 The C ABI and Merkle tools were discovered but not invoked. This is a Windows client/tool compatibility test, not model-driven agent performance, a latency or token benchmark, general reliability, or external adoption evidence. The project and these materials are AI-assisted.
 
-## R2 trace-proxy regression checks
+## R3 trace-proxy regression checks
 
-R2 fixes error handling in the optional trace proxy: input-forwarding exceptions reach the main process, child stdin is closed on forwarding completion or failure, and the native child's exit code is preserved. Logging or malformed-frame failures terminate only the proxy's own native child. The SDK runner is unchanged.
+R3 separates child-stdin BrokenPipe from JSON parsing and trace logging failures. When a child closes its input while exiting, the proxy preserves its native exit code. A child that closes input without exiting is treated as a forwarding failure. On a parsing or logging failure, cleanup targets only the held native child: terminate, wait up to one second, then kill and wait up to three seconds. Escalation runs in the forwarding thread when necessary so a SIGTERM-ignoring child cannot leave the main stdout reader blocked. Child stdin is closed in a `finally` block. The SDK runner is unchanged.
 
-The standard-library regression runner starts real Python subprocesses and pipes. It needs no LangChain packages or native executable:
+The standard-library tests use real Python child processes and pipes, without LangChain packages or a native executable:
 
 ```powershell
 py -3.13 -O -B test_trace_proxy.py
 if ($LASTEXITCODE -ne 0) { throw 'Trace proxy regression failed' }
 ```
 
-Nine tests cover a directory or missing parent as the trace destination, a destination becoming unwritable after child start, malformed input, malformed child output, child exit 7, exit before caller EOF, normal byte echo, and final input without a newline. The fixed proxy passed 9/9 on Windows and on the existing Linux WSL environment. These Linux results cover the proxy tests only; the actual LangChain SDK trial remains Windows-only.
+Eleven cases cover unusable trace destinations, logging failure after startup, malformed input or child output, native exit 7, exit before caller EOF, normal byte echo, final input without a newline, a 2 MiB request to a non-consuming child, and a POSIX child that ignores SIGTERM while keeping stdout open. The large-request fixture waits until the request is traced before exiting with code 7. The SIGTERM fixture announces readiness, keeps stdout open independently of stdin EOF, and self-expires after six seconds; the proxy must clean it up in under four seconds. That self-expiry also keeps negative-control fixtures bounded.
 
-The preserved old proxy failed six of the same nine cases: four input/logging hangs and two child-exit-status cases. Its original source was not edited; a fixture launcher only substituted a real Python child command to accommodate its older two-argument interface. The modified proxy was then used in a fresh `-O -B` SDK trace run, which passed all 20 reference comparisons. No PID-based cleanup is used by the tests: cleanup uses only the held proxy process handle and pipe closure.
+Windows passed ten cases and skipped the POSIX-only signal test. Linux WSL passed all eleven proxy cases. The preserved R2 proxy failed both new negative controls: it masked native exit 7 as proxy exit 1, and it waited for the signal-ignoring fixture to expire instead of escalating promptly. The R3 proxy then passed a fresh actual SDK trace run with all 20 reference comparisons. No PID-based cleanup is used by the tests; cleanup uses the held proxy process handle and pipe closure. Linux results cover only the standard-library proxy tests; the actual LangChain SDK trial remains Windows-only.
 
 ## Official references
 

@@ -19,6 +19,7 @@ def main(argv):
     with Path(destination).open('a', encoding='utf-8'):
         pass
     lock = threading.Lock()
+    stop_lock = threading.Lock()
     failures = queue.SimpleQueue()
     process = subprocess.Popen([binary, *child_args], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE)
@@ -31,11 +32,39 @@ def main(argv):
                                          'message': message}, ensure_ascii=True) + '\n')
 
     def stop_child():
-        if process.poll() is None:
-            try:
-                process.terminate()
-            except ProcessLookupError:
-                pass
+        # This can run in the forwarding thread while main is reading stdout.
+        # Complete escalation here so an ignored SIGTERM cannot pin that reader.
+        with stop_lock:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=3)
+
+    def child_pipe_closed():
+        # A native process may close stdin while exiting nonzero. A BrokenPipe
+        # from its stdin is not a parser/logging failure and must not mask status.
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            failures.put(RuntimeError('Child closed stdin without exiting'))
+            stop_child()
+
+    def send(line):
+        # Keep parser and trace-write exceptions distinct from child-pipe errors.
+        log('request', json.loads(line))
+        try:
+            process.stdin.write(line)
+            process.stdin.flush()
+        except BrokenPipeError:
+            child_pipe_closed()
+            return False
+        return True
 
     def forward():
         try:
@@ -44,26 +73,21 @@ def main(argv):
                 chunk = os.read(sys.stdin.fileno(), 65536)
                 if not chunk:
                     if pending:
-                        log('request', json.loads(pending))
-                        process.stdin.write(pending)
-                        process.stdin.flush()
+                        send(pending)
                     break
                 pending += chunk
                 while b'\n' in pending:
                     line, pending = pending.split(b'\n', 1)
-                    log('request', json.loads(line))
-                    process.stdin.write(line + b'\n')
-                    process.stdin.flush()
+                    if not send(line + b'\n'):
+                        return
         except Exception as error:
             failures.put(error)
-            # A failed input/logging thread must release the stdout reader.
             stop_child()
         finally:
             try:
                 process.stdin.close()
             except BrokenPipeError:
-                # The child may have exited before consuming all input.
-                pass
+                child_pipe_closed()
             except Exception as error:
                 failures.put(error)
                 stop_child()

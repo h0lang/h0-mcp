@@ -7,6 +7,7 @@ two-argument proxy participate without altering that preserved source file.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -117,6 +118,41 @@ class TraceProxyTests(unittest.TestCase):
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')
         self.finish(expected=7)
+
+    def test_large_write_BrokenPipe_preserves_child_exit_seven(self):
+        # The child never consumes stdin. A payload larger than a pipe buffer
+        # forces the forwarding writer to observe its closed read end.
+        self.start('import time\n'
+                   'end=time.monotonic()+5\n'
+                   f'trace=Path({str(self.trace)!r})\n'
+                   'while not trace.exists() or trace.stat().st_size < 2*1024*1024:\n'
+                   ' if time.monotonic()>end: sys.exit(99)\n'
+                   ' time.sleep(0.01)\n'
+                   'sys.exit(7)\n')
+        payload=b'{"id":7,"value":"'+b'x'*(2*1024*1024)+b'"}\n'
+        self.finish(payload, expected=7)
+        requests=[json.loads(x) for x in self.trace.read_text().splitlines()]
+        self.assertEqual(len(requests),1)
+        self.assertEqual(requests[0]['direction'],'request')
+        self.assertEqual(len(requests[0]['message']['value']),2*1024*1024)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX SIGTERM handler test')
+    def test_SIGTERM_ignoring_child_is_killed_after_input_failure(self):
+        ready=self.root/'signal-handler-ready'
+        self.start('import signal\n'
+                   'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                   f'Path({str(ready)!r}).write_text("ready")\n'
+                   # Keep stdout open regardless of stdin EOF. Self-expiry also
+                   # permits cleanup when this test targets an older broken proxy.
+                   'import time; time.sleep(6)\n')
+        end=time.monotonic()+8
+        while not ready.exists() and self.proxy.poll() is None and time.monotonic()<end:
+            time.sleep(0.02)
+        self.assertTrue(ready.exists(),'SIGTERM handler fixture did not become ready')
+        started=time.monotonic()
+        self.finish(b'not-json\n', expected='failure')
+        self.assertLess(time.monotonic()-started,4,
+                        'Proxy waited for self-expiry instead of bounded kill escalation')
 
     def test_child_exit_without_waiting_for_caller_EOF(self):
         self.start('sys.exit(7)\n')
