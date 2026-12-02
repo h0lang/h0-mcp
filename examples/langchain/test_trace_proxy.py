@@ -8,10 +8,12 @@ two-argument proxy participate without altering that preserved source file.
 import argparse
 import json
 import os
+import queue
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -153,6 +155,38 @@ class TraceProxyTests(unittest.TestCase):
         self.finish(b'not-json\n', expected='failure')
         self.assertLess(time.monotonic()-started,4,
                         'Proxy waited for self-expiry instead of bounded kill escalation')
+
+    def test_child_stdout_EOF_reaches_caller_before_caller_stdin_EOF(self):
+        self.start('import os\n'
+                   'sink=os.open(os.devnull,os.O_WRONLY)\n'
+                   'os.dup2(sink,sys.stdout.fileno()); os.close(sink)\n'
+                   'sys.stdin.buffer.read()\n'
+                   'sys.exit(7)\n')
+        output=queue.Queue()
+        def read_response_EOF():
+            try:
+                output.put(self.proxy.stdout.read())
+            except Exception as error:
+                output.put(error)
+        reader=threading.Thread(target=read_response_EOF,daemon=True)
+        reader.start()
+        observed=False
+        response=None
+        try:
+            response=output.get(timeout=4)
+            observed=True
+        except queue.Empty:
+            pass
+        finally:
+            # Even the broken-proxy control receives EOF and exits naturally.
+            self.proxy.stdin.close()
+            self.proxy.stdin=None
+        reader.join(timeout=4)
+        self.assertFalse(reader.is_alive(),'Response reader did not finish after input close')
+        _, errors=self.proxy.communicate(timeout=8)
+        self.assertTrue(observed,'Caller could not observe stdout EOF while its stdin stayed open')
+        self.assertEqual(response,b'')
+        self.assertEqual(self.proxy.returncode,7,errors.decode(errors='replace'))
 
     def test_child_exit_without_waiting_for_caller_EOF(self):
         self.start('sys.exit(7)\n')

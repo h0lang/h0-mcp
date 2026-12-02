@@ -100,6 +100,12 @@ def main(argv):
             log('response', json.loads(line))
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
+        # Forward the physical stdout EOF before waiting for child shutdown.
+        # The caller may keep its stdin open until it observes this EOF.
+        sys.stdout.flush()
+        with open(os.devnull, 'wb') as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
+        sys.stdout.close()
         status = process.wait()
         # If stdin reached EOF, collect its final close/logging failure. Do not
         # wait indefinitely when a child exits while the caller keeps stdin open.
