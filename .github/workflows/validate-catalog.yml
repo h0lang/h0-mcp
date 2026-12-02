@@ -61,13 +61,16 @@ jobs:
         assert s['name']=='h0-mcp' and s['type']=='server' and s['image']=='mcp/h0-mcp'
         assert set(s['source'])=={'project','commit'}
         assert s['source']['project']=='https://github.com/h0lang/h0-mcp'
-        assert re.fullmatch(r'[0-9a-f]{40}',s['source']['commit'])
+        # This source revision already passed H0's native/container CI. Candidate input cannot select executable code.
+        assert s['source']['commit']=='7912aebf127a3aeea7ada3a03eec8dc97c626169'
         assert isinstance(s['meta'],dict) and isinstance(s['about'],dict)
         assert isinstance(p['readme'],str) and len(p['readme'])<20000
         assert isinstance(p['tools'],list) and len(p['tools'])==4
         assert {t['name'] for t in p['tools']}=={'h0_sha256','h0_base64','h0_merkle_root','h0_cabi_layout'}
         for tool in p['tools']:
-            assert set(tool)<= {'name','description','arguments','annotations'}
+            assert set(tool)=={'name','description','arguments'}
+            for argument in tool['arguments']:
+                assert set(argument)=={'name','type','desc'}
         d=pathlib.Path('registry/servers/h0-mcp');d.mkdir(parents=True,exist_ok=True)
         # JSON is a YAML subset. No YAML parser or executable input is needed here.
         (d/'server.yaml').write_text(json.dumps(s,indent=2)+'\n')
@@ -104,6 +107,9 @@ jobs:
         image='mcp/h0-mcp'
         metadata=json.loads(subprocess.check_output(['docker','image','inspect',image]))[0]
         assert metadata['Os']=='linux' and metadata['Architecture']=='amd64', metadata
+        assert metadata['Config']['Entrypoint']==['/h0-mcp']
+        assert metadata['Config'].get('Cmd') in (None,[])
+        assert metadata['Config']['User']=='65532:65532'
         (out/'image-inspect.json').write_text(json.dumps(metadata,indent=2))
         cid=subprocess.check_output(['docker','create','--platform=linux/amd64',image],text=True).strip()
         try:
@@ -130,14 +136,21 @@ jobs:
         tools=res[3]['result']['tools']; assert len(tools)==4
         candidate=json.loads((out/'candidate-files.json').read_text())
         assert {x['name'] for x in tools}=={x['name'] for x in candidate['tools']}
-        for expected in candidate['tools']:
-            actual=next(t for t in tools if t['name']==expected['name'])
-            assert actual['description']==expected['description']
+        verified=[]
+        for actual in tools:
+            assert set(actual)=={'name','description','inputSchema'}
             schema=actual['inputSchema']
-            assert {a['name'] for a in expected['arguments']}==set(schema['properties'])
-            for a in expected['arguments']:
-                assert schema['properties'][a['name']]['type']==a['type']
-                assert (a['name'] not in schema.get('required',[]))==a.get('optional',False)
+            assert set(schema)=={'type','properties','required'} and schema['type']=='object'
+            assert set(schema['required'])==set(schema['properties'])
+            arguments=[]
+            for name, prop in sorted(schema['properties'].items()):
+                assert set(prop)=={'type'} and prop['type']=='string'
+                arguments.append({'name':name,'type':prop['type'],'desc':name})
+            verified.append({'name':actual['name'],'description':actual['description'],'arguments':arguments})
+        assert sorted(verified,key=lambda x:x['name'])==sorted(candidate['tools'],key=lambda x:x['name'])
+        # Publish only metadata derived from the verified runtime, never unchecked candidate fields.
+        pathlib.Path('registry/servers/h0-mcp/tools.json').write_text(json.dumps(verified,indent=2)+'\n')
+        (out/'verified-catalog-tools.json').write_text(json.dumps(verified,indent=2)+'\n')
         assert res[4]['result']['content'][0]['text']==hashlib.sha256(b'H0').hexdigest()
         assert res[5]['result']['content'][0]['text']=='SDAh'
         merkle=res[6]['result']['content'][0]['text']
