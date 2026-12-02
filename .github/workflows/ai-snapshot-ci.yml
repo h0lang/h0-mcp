@@ -156,7 +156,7 @@ jobs:
           # Keep its compatibility check in this trusted workflow so new source-only tools
           # can land before a later binary release adds them to the container.
           python3 -I - <<'PY'
-          import hashlib, json, subprocess
+          import hashlib, io, json, subprocess, tarfile
           messages = [
               {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'snapshot','version':'1'}}},
               {'jsonrpc':'2.0','method':'notifications/initialized'},
@@ -166,6 +166,15 @@ jobs:
           metadata = json.loads(subprocess.check_output(['docker','image','inspect','h0-mcp:snapshot']))[0]
           assert metadata['Config']['Entrypoint']==['/h0-mcp'] and metadata['Config'].get('Cmd') in (None,[])
           assert metadata['Config']['User']=='65532:65532'
+          container = subprocess.check_output(['docker','create','h0-mcp:snapshot'], text=True).strip()
+          try:
+              archive = subprocess.check_output(['docker','cp',container+':/h0-mcp','-'])
+          finally:
+              subprocess.run(['docker','rm',container], check=True)
+          with tarfile.open(fileobj=io.BytesIO(archive), mode='r:*') as bundle:
+              executable = bundle.getmember('h0-mcp')
+              assert executable.isfile() and executable.size==47647
+              assert hashlib.sha256(bundle.extractfile(executable).read()).hexdigest()=='69d1e325ceaa4b49588b798302ba50594794fee0301a4a6ab43ca2e341fb9421'
           command = ['docker','run','--rm','-i','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','64m','--pids-limit','32','h0-mcp:snapshot']
           result = subprocess.run(command, input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(), capture_output=True, check=True, timeout=20)
           responses = [json.loads(line) for line in result.stdout.splitlines()]
