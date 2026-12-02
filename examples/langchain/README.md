@@ -39,9 +39,9 @@ The traced invocation records native JSON-RPC requests and responses in `native-
 
 The C ABI and Merkle tools were discovered but not invoked. This is a Windows client/tool compatibility test, not model-driven agent performance, a latency or token benchmark, general reliability, or external adoption evidence. The project and these materials are AI-assisted.
 
-## R4 trace-proxy regression checks
+## R5 trace-proxy regression checks
 
-R4 forwards physical stdout EOF to the caller before waiting for the native child. After flushing, it redirects its stdout descriptor to the null device and closes its Python stdout wrapper. This permits a caller to observe response EOF while keeping its input open, then close its input so a child waiting for stdin EOF can exit. The proxy preserves the child's exit code. The SDK runner is unchanged.
+R5 forwards physical stdout EOF to the caller before waiting for the native child. After flushing, it redirects its stdout descriptor to the null device and closes its Python stdout wrapper. This permits a caller to observe response EOF while keeping its input open, then close its input so a child waiting for stdin EOF can exit. Ordinary child exit codes, including 7, are preserved. On POSIX, a child terminated by signal N maps to the conventional shell status `128 + N`, so SIGTERM maps to 143. The proxy does not re-send that signal to itself. Windows status handling is unchanged. The SDK runner is unchanged.
 
 The proxy also separates child-stdin BrokenPipe from JSON parsing and trace logging failures. When a child closes input while exiting, its native exit code is preserved. A child that closes input without exiting is a forwarding failure. On a parsing or logging failure, cleanup targets only the held native child: terminate, wait up to one second, then kill and wait up to three seconds. Escalation runs in the forwarding thread when needed to release the main stdout reader. Child stdin is closed in a `finally` block.
 
@@ -52,9 +52,9 @@ py -3.13 -O -B test_trace_proxy.py
 if ($LASTEXITCODE -ne 0) { throw 'Trace proxy regression failed' }
 ```
 
-Twelve cases cover unusable trace destinations, logging failure after startup, malformed input or child output, native exit 7, exit before caller EOF, normal byte echo, final input without a newline, a 2 MiB request to a non-consuming child, a POSIX child ignoring SIGTERM, and response EOF before caller input EOF. The large-request fixture waits until the request is traced before exiting with 7. The signal fixture self-expires after six seconds but the proxy must clean it up within four; this bounds negative-control cleanup without PID-based signaling.
+Thirteen cases cover unusable trace destinations, logging failure after startup, malformed input or child output, native exit 7, exit before caller EOF, normal byte echo, final input without a newline, a 2 MiB request to a non-consuming child, a POSIX child ignoring SIGTERM, response EOF before caller input EOF, and a POSIX child terminating itself with SIGTERM. The large-request fixture waits until the request is traced before exiting with 7. The signal fixture self-expires after six seconds but the proxy must clean it up within four; this bounds negative-control cleanup without PID-based signaling.
 
-Windows passed eleven cases and skipped the POSIX-only signal test. Linux WSL passed all twelve proxy cases. The preserved R3 proxy failed the new EOF case: the caller could not observe response EOF while its input remained open. The negative control then closed caller input to let its child exit naturally. Earlier R2 controls reproduced masked native exit 7 and delayed cleanup of a signal-ignoring child. R4 passed a fresh actual SDK trace run with all 20 reference comparisons. No PID-based cleanup is used by the tests. Linux results cover only proxy tests; actual LangChain SDK interoperability remains Windows-only.
+Windows passed eleven cases and skipped the two POSIX-only signal tests. Linux WSL passed all thirteen proxy cases. The preserved R3 proxy failed the new EOF case: the caller could not observe response EOF while its input remained open. The negative control then closed caller input to let its child exit naturally. Earlier R2 controls reproduced masked native exit 7 and delayed cleanup of a signal-ignoring child. The preserved R4 proxy returned 241 rather than 143 for the child self-SIGTERM case; R5 passed that negative-control regression. R5 passed a fresh actual SDK trace run with all 20 reference comparisons. No PID-based cleanup is used by the tests. Linux results cover only proxy tests; actual LangChain SDK interoperability remains Windows-only.
 
 ## Official references
 

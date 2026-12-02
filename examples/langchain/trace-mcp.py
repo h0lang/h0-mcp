@@ -113,7 +113,9 @@ def main(argv):
         if not failures.empty():
             raise RuntimeError('Input forwarding failed') from failures.get()
         completed = True
-        return status
+        # Popen uses negative signal numbers on POSIX. Expose the conventional
+        # shell status instead of letting sys.exit(-N) wrap modulo 256.
+        return 128 - status if os.name == 'posix' and status < 0 else status
     finally:
         if not completed:
             stop_child()

@@ -117,6 +117,12 @@ class TraceProxyTests(unittest.TestCase):
         self.start('sys.stdin.read()\n')
         self.finish(b'not-json\n', expected='failure')
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX child signal status test')
+    def test_child_self_SIGTERM_maps_to_143(self):
+        self.start('import os, signal\n'
+                   'os.kill(os.getpid(),signal.SIGTERM)\n')
+        self.finish(expected=143)
+
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')
         self.finish(expected=7)
