@@ -124,6 +124,18 @@ docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-n
 
 The process reads MCP JSON-RPC messages on stdin and writes responses to stdout. No port or host-directory mount is needed for these four local tools. The container CI runs the existing protocol and malformed-frame tests against this launch command. Container setup through a desktop MCP client has not yet been verified.
 
+## Contributing
+
+Build the native executable, then run the shared protocol suite from the repository root:
+
+```sh
+python -B tests/test-protocol.py /absolute/path/to/h0-mcp
+```
+
+On Windows, pass the path to `h0-mcp.exe`. Python 3 is a contributor test dependency; the released server executable does not require it. The suite covers all four tools, notification silence, unknown methods, invalid IDs, oversized frames and recovery.
+
+See [AI review and automatic integration](.github/AI_REVIEW.md) for the native checks, independent merge-snapshot validation and local-worker setup. Include a concrete reproduction and the relevant protocol test result with a contribution.
+
 ## License
 
 Apache 2.0 — part of the [Project H0](https://h0lang.com) native ecosystem.
