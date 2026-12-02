@@ -136,6 +136,22 @@ Download the [Windows replay kit](https://github.com/h0lang/h0-mcp/releases/down
 
 Qwen2.5-Coder 3B did not complete the same Base64 operation in the tested setup. Select a tool-capable model and verify its actual calls. The [Goose integration discussion](https://github.com/aaif-goose/goose/discussions/13996) contains the trial details and welcomes first-use reports.
 
+### Google ADK
+
+The [ADK interoperability trial](examples/google-adk/native_stdio_trial.py) connects `McpToolset` to the released executable. It discovers all four tools and checks 12 direct Base64 and SHA-256 calls against Python reference results. It uses no model API or credentials.
+
+The tested setup is Windows x64, Python 3.13.14, Google ADK 2.15.1 and MCP 2.3.0. From the repository root, after verifying the released Windows executable:
+
+```powershell
+py -3.13 -m venv .adk-venv
+.\.adk-venv\Scripts\python.exe -B -m pip install --no-compile -r .\examples\google-adk\requirements.txt
+.\.adk-venv\Scripts\python.exe -B .\examples\google-adk\native_stdio_trial.py (Resolve-Path '.\h0-mcp-windows-x64.exe').Path
+```
+
+The expected final output is `Four tools discovered; 12 reference comparisons passed`. The pinned requirements record the tested Windows Python environment. A [replay ZIP with a launcher and the unchanged native server](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-adk-replay-windows-x64-2026-12-03-r2.zip) and its [SHA-256 checksum](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-adk-replay-r2-SHA256SUMS.txt) are also available. Its launcher was verified from a fresh virtual environment; Python client dependencies are downloaded during setup.
+
+This checks the ADK tool wrapper and native stdio boundary. It does not establish model-driven agent behavior, Linux ADK compatibility, production reliability or external adoption. The Merkle-root and C-ABI-layout tools were discovered but not invoked in this trial. The server implements MCP protocol 2024-11-05 and reports `serverInfo.version` 1.0.0; its release package tag is v0.1.1. See the [ADK discussion](https://github.com/google/adk-python/discussions/8487) for the original test and scope.
+
 ### Other stdio clients
 
 For clients using the `mcpServers` JSON format, set an absolute path to the executable. This is a configuration fragment to merge with the client's existing server settings, rather than a replacement for the entire settings file:
