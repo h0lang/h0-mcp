@@ -68,6 +68,17 @@ Add to your `mcp_config.json` ([examples/claude_desktop_config.json](examples/cl
 }
 ```
 
+## Optional Linux x64 container
+
+The Dockerfile wraps the released v0.1.1 Linux x64 executable, pinned by SHA256, in a scratch image running as UID 65532. This option requires Docker with Linux amd64 support.
+
+```sh
+docker build --platform linux/amd64 -t h0-mcp:0.1.1 .
+docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.1
+```
+
+The process reads MCP JSON-RPC messages on stdin and writes responses to stdout. No port or host-directory mount is needed for these four local tools. The container CI runs the existing protocol and malformed-frame tests against this launch command. A manual main-branch workflow can attach a tested image archive and its checksum to the native release.
+
 ## License
 
 Apache 2.0 — part of the [Project H0](https://h0lang.com) native ecosystem.

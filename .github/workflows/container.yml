@@ -1,0 +1,73 @@
+name: Native MCP container
+
+on:
+  pull_request:
+    paths: [Dockerfile, .github/workflows/container.yml, tests/test-protocol.sh]
+  push:
+    branches: [main]
+    paths: [Dockerfile, .github/workflows/container.yml, tests/test-protocol.sh]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    name: Linux x64 container (Release binary + Protocol Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the checksum-pinned release container
+        run: docker build --platform linux/amd64 --tag h0-mcp:0.1.1 .
+      - name: Run the existing protocol and malformed-frame tests inside Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          wrapper="$RUNNER_TEMP/h0-mcp-container"
+          printf '#!/bin/sh\nexec docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.1\n' > "$wrapper"
+          chmod +x "$wrapper"
+          bash tests/test-protocol.sh "$wrapper"
+      - name: Export a downloadable image and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir dist
+          docker save h0-mcp:0.1.1 | gzip -n > dist/h0-mcp-linux-amd64-image.tar.gz
+          (cd dist && sha256sum h0-mcp-linux-amd64-image.tar.gz > h0-mcp-image-SHA256SUMS.txt)
+          python3 - <<'PY'
+          import hashlib, json, tarfile
+          with tarfile.open('dist/h0-mcp-linux-amd64-image.tar.gz', 'r:gz') as archive:
+              manifests = json.load(archive.extractfile('manifest.json'))
+              selected, = [item for item in manifests if 'h0-mcp:0.1.1' in item['RepoTags']]
+              raw = archive.extractfile(selected['Config']).read()
+              config = json.loads(raw)
+              assert config['architecture'] == 'amd64' and config['os'] == 'linux'
+              assert config['config']['User'] == '65532:65532'
+              assert config['config']['Entrypoint'] == ['/h0-mcp']
+              assert config['config']['Labels']['io.modelcontextprotocol.server.name'] == 'io.github.h0lang/h0-mcp'
+              print('Archive configuration verified; image sha256:' + hashlib.sha256(raw).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-mcp-container
+          path: dist/*
+          retention-days: 14
+
+  publish:
+    name: Attach the verified image archive to the native release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'h0lang/h0-mcp'
+    needs: container
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-mcp-container
+          path: dist
+      - name: Upload the image archive without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.1.1 dist/h0-mcp-linux-amd64-image.tar.gz dist/h0-mcp-image-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
