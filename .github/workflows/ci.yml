@@ -7,15 +7,22 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   linux-x64:
     name: Linux x64 (Build + Protocol Tests + Benchmark)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: h0lang/h0
+          ref: 79355dda179df27d0bd37065c9cd9fb3e2d58ca5
           path: _h0
       - name: Build static Linux x64 MCP binary (zero external deps)
         run: |
@@ -36,27 +43,103 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: h0lang/h0
+          ref: 79355dda179df27d0bd37065c9cd9fb3e2d58ca5
           path: _h0
       - name: Build standalone Windows PE MCP binary
         shell: cmd
         run: _h0\h0.cmd build src\h0-mcp.h0 -o h0-mcp.exe
-      - name: Verify MCP JSON-RPC 2.0 session on Windows
-        shell: pwsh
-        run: |
-          $req = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}' + "`n" + '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"h0_sha256","arguments":{"input":"H0"}}}' + "`n"
-          $req | Set-Content -NoNewline req.jsonl
-          $p = Start-Process -FilePath .\h0-mcp.exe -RedirectStandardInput req.jsonl -RedirectStandardOutput res.jsonl -NoNewWindow -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "h0-mcp.exe failed" }
-          $txt = Get-Content res.jsonl -Raw
-          if ($txt -notmatch "ed6acec445a90ea20ab22cba018e3b88a56d437ff574f0158ac1d18fa6385033") { throw "sha256 mismatch: $txt" }
-          Write-Host "Windows h0-mcp.exe PASSED ($((Get-Item h0-mcp.exe).Length) bytes)"
+      - name: Verify full MCP session and malformed frames on Windows
+        run: python -B tests/test-protocol.py ./h0-mcp.exe
       - uses: actions/upload-artifact@v4
         with:
           name: h0-mcp-windows-x64
           path: h0-mcp.exe
+
+  released-container:
+    name: Released container compatibility
+    needs: [release]
+    if: always() && !cancelled() && (needs.release.result == 'success' || (needs.release.result == 'skipped' && !startsWith(github.ref, 'refs/tags/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify Linux amd64 container and protocol
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -t h0-mcp:snapshot .
+          test "$(docker image inspect h0-mcp:snapshot --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          # The Dockerfile packages a released binary, independently of the source built above.
+          # Keep its compatibility check in this trusted workflow so new source-only tools
+          # can land before a later binary release adds them to the container.
+          python3 -I - <<'PY'
+          import hashlib, io, json, os, pathlib, re, subprocess, tarfile, tempfile, urllib.request
+          messages = [
+              {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'snapshot','version':'1'}}},
+              {'jsonrpc':'2.0','method':'notifications/initialized'},
+              {'jsonrpc':'2.0','id':2,'method':'tools/list'},
+              {'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'h0_sha256','arguments':{'input':'H0'}}},
+          ]
+          metadata = json.loads(subprocess.check_output(['docker','image','inspect','h0-mcp:snapshot']))[0]
+          assert metadata['Config']['Entrypoint']==['/h0-mcp'] and metadata['Config'].get('Cmd') in (None,[])
+          assert metadata['Config']['User']=='65532:65532'
+          healthcheck = metadata['Config'].get('Healthcheck')
+          assert not healthcheck or healthcheck.get('Test')==['NONE'], 'Active image health checks are not allowed'
+          assert not metadata['Config'].get('OnBuild'), 'Image build hooks are not allowed'
+          labels = metadata['Config']['Labels']
+          assert labels['org.opencontainers.image.source']=='https://github.com/h0lang/h0-mcp'
+          version = labels['org.opencontainers.image.version']
+          assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?', version)
+          # Trust the published H0 release identity, not a digest chosen by the PR.
+          release_url = 'https://api.github.com/repos/h0lang/h0-mcp/releases/tags/v'+version
+          request = urllib.request.Request(release_url, headers={'Accept':'application/vnd.github+json','Authorization':'Bearer '+os.environ['GITHUB_TOKEN']})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              assert response.geturl()==release_url
+              release = json.load(response)
+          assert release['tag_name']=='v'+version and not release['draft']
+          asset, = [a for a in release['assets'] if a['name']=='h0-mcp-linux-x64' and a['state']=='uploaded']
+          assert re.fullmatch(r'sha256:[a-f0-9]{64}', asset['digest']) and asset['size']>0
+          container = subprocess.check_output(['docker','create','h0-mcp:snapshot'], text=True).strip()
+          try:
+              archive = subprocess.check_output(['docker','cp',container+':/h0-mcp','-'])
+          finally:
+              subprocess.run(['docker','rm',container], check=True)
+          with tarfile.open(fileobj=io.BytesIO(archive), mode='r:*') as bundle:
+              executable = bundle.getmember('h0-mcp')
+              assert executable.isfile() and executable.size==asset['size']
+              executable_bytes = bundle.extractfile(executable).read()
+              assert 'sha256:'+hashlib.sha256(executable_bytes).hexdigest()==asset['digest']
+          def probe(image):
+              command = ['docker','run','--rm','-i','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','64m','--pids-limit','32',image]
+              result = subprocess.run(command, input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(), capture_output=True, check=True, timeout=20)
+              responses = [json.loads(line) for line in result.stdout.splitlines()]
+              assert len(responses)==3 and [r['id'] for r in responses]==[1,2,3]
+              assert responses[0]['result']['serverInfo']['name']=='h0-mcp'
+              assert {'h0_sha256','h0_base64','h0_merkle_root','h0_cabi_layout'} <= {t['name'] for t in responses[1]['result']['tools']}
+              assert responses[2]['result']['content'][0]['text']==hashlib.sha256(b'H0').hexdigest()
+          # Independently exercise the verified bytes with no candidate filesystem or loader config.
+          with tempfile.TemporaryDirectory(prefix='h0-mcp-release-', dir=os.environ['RUNNER_TEMP']) as directory:
+              binary = pathlib.Path(directory)/'h0-mcp'
+              binary.write_bytes(executable_bytes)
+              binary.chmod(0o555)
+              dockerfile = b'FROM scratch\nCOPY --chmod=0555 h0-mcp /h0-mcp\nUSER 65532:65532\nENTRYPOINT ["/h0-mcp"]\n'
+              subprocess.run(['docker','build','--platform','linux/amd64','-t','h0-mcp:trusted-probe','-f','-',directory], input=dockerfile, check=True, timeout=60)
+              probe('h0-mcp:trusted-probe')
+          # Also check that the submitted packaging can launch the same release contract.
+          probe('h0-mcp:snapshot')
+          print('Released-container compatibility checks passed.')
+          PY
 
   release:
     name: Publish Prebuilt Binaries (Linux x64 + Windows x64)

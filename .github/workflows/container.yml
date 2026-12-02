@@ -2,10 +2,10 @@ name: Native MCP container
 
 on:
   pull_request:
-    paths: [Dockerfile, .github/workflows/container.yml, tests/test-protocol.sh]
+    paths: [Dockerfile, .github/workflows/container.yml, tests/test-protocol.sh, tests/test-protocol.py]
   push:
     branches: [main]
-    paths: [Dockerfile, .github/workflows/container.yml, tests/test-protocol.sh]
+    paths: [Dockerfile, .github/workflows/container.yml, tests/test-protocol.sh, tests/test-protocol.py]
   workflow_dispatch:
 
 permissions:
