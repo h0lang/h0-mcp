@@ -21,7 +21,10 @@ jobs:
           }
           $version = (& winget --version).Trim().TrimStart('v')
           if ([version]$version -lt [version]'1.28.0') {
-            Invoke-WinGet upgrade --id Microsoft.AppInstaller --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+            winget upgrade --id Microsoft.AppInstaller --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -notin @(0, -2147467260)) { throw "App Installer upgrade failed with code $LASTEXITCODE" }
+            $version = (& winget --version).Trim().TrimStart('v')
+            if ([version]$version -lt [version]'1.28.0') { throw 'App Installer did not activate the upgraded client' }
           }
           Invoke-WinGet --version
           Invoke-WinGet validate --manifest package/winget --disable-interactivity
