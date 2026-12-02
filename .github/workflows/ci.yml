@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   linux-x64:
     name: Linux x64 (Build + Protocol Tests + Benchmark)
@@ -16,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: h0lang/h0
+          ref: 79355dda179df27d0bd37065c9cd9fb3e2d58ca5
           path: _h0
       - name: Build static Linux x64 MCP binary (zero external deps)
         run: |
@@ -39,20 +43,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: h0lang/h0
+          ref: 79355dda179df27d0bd37065c9cd9fb3e2d58ca5
           path: _h0
       - name: Build standalone Windows PE MCP binary
         shell: cmd
         run: _h0\h0.cmd build src\h0-mcp.h0 -o h0-mcp.exe
-      - name: Verify MCP JSON-RPC 2.0 session on Windows
-        shell: pwsh
-        run: |
-          $req = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}' + "`n" + '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"h0_sha256","arguments":{"input":"H0"}}}' + "`n"
-          $req | Set-Content -NoNewline req.jsonl
-          $p = Start-Process -FilePath .\h0-mcp.exe -RedirectStandardInput req.jsonl -RedirectStandardOutput res.jsonl -NoNewWindow -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "h0-mcp.exe failed" }
-          $txt = Get-Content res.jsonl -Raw
-          if ($txt -notmatch "ed6acec445a90ea20ab22cba018e3b88a56d437ff574f0158ac1d18fa6385033") { throw "sha256 mismatch: $txt" }
-          Write-Host "Windows h0-mcp.exe PASSED ($((Get-Item h0-mcp.exe).Length) bytes)"
+      - name: Verify full MCP session and malformed frames on Windows
+        run: python -B tests/test-protocol.py ./h0-mcp.exe
       - uses: actions/upload-artifact@v4
         with:
           name: h0-mcp-windows-x64
