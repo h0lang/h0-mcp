@@ -168,6 +168,9 @@ jobs:
           metadata = json.loads(subprocess.check_output(['docker','image','inspect','h0-mcp:snapshot']))[0]
           assert metadata['Config']['Entrypoint']==['/h0-mcp'] and metadata['Config'].get('Cmd') in (None,[])
           assert metadata['Config']['User']=='65532:65532'
+          healthcheck = metadata['Config'].get('Healthcheck')
+          assert not healthcheck or healthcheck.get('Test')==['NONE'], 'Active image health checks are not allowed'
+          assert not metadata['Config'].get('OnBuild'), 'Image build hooks are not allowed'
           labels = metadata['Config']['Labels']
           assert labels['org.opencontainers.image.source']=='https://github.com/h0lang/h0-mcp'
           version = labels['org.opencontainers.image.version']
