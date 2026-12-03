@@ -126,6 +126,9 @@ Add-NativeMethod 'FinalName' 'GetFinalPathNameByHandleW' ([uint32]) ([type[]]@([
 Add-NativeMethod 'CreateDirectory' 'NtCreateFile' ([int32]) ([type[]]@([IntPtr].MakeByRefType(), [uint32], [IntPtr], [IntPtr], [IntPtr], [uint32], [uint32], [uint32], [uint32], [IntPtr], [uint32])) 'ntdll.dll'
 $restoreNative = $typeBuilder.CreateType()
 $pathHandles = [Collections.Generic.List[IntPtr]]::new()
+function Assert-GoCachePath([string]$Path) {
+    if ($Path.IndexOf([IO.Path]::PathSeparator) -ge 0) { throw 'CacheRoot cannot contain a semicolon: Go interprets it as a GOPATH list separator' }
+}
 function Open-AnchoredPath([string]$Path, [bool]$Directory) {
     $flags = [uint32]2097280
     if ($Directory) { $flags = [uint32]35651584 }
@@ -167,13 +170,20 @@ function Confirm-AnchoredHandle([string]$Path, [IntPtr]$handle, [bool]$Directory
     }
 }
 function New-AnchoredDirectory([string]$Path) {
-    $full = Resolve-DirectoryDestination $Path
+    # The caller already resolved configured links. Never follow links again
+    # after preflight: the walk must reject any newly introduced reparse point.
+    $full = [IO.Path]::GetFullPath($Path)
+    Assert-GoCachePath $full
     $root = [IO.Path]::GetPathRoot($full)
     $current = Open-AnchoredPath $root $true
+    Assert-GoCachePath $current
     foreach ($part in $full.Substring($root.Length).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
         $candidate = Join-Path $current $part
         if (Test-Path -LiteralPath $candidate) { $current = Open-AnchoredPath $candidate $true }
         else { $current = New-FreshAnchoredDirectory $current $part }
+        # Canonical names come from the held handle. Check before creating any
+        # descendant, including if an existing short-name alias changed spelling.
+        Assert-GoCachePath $current
     }
     return $current
 }
@@ -216,7 +226,7 @@ $cacheDrive = $null
 $cachePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheRoot, [ref]$cacheProvider, [ref]$cacheDrive)
 if ($cacheProvider.Name -ne 'FileSystem') { throw 'CacheRoot must use the FileSystem provider' }
 $CacheRoot = Resolve-DirectoryDestination $cachePath
-if ($CacheRoot.IndexOf([IO.Path]::PathSeparator) -ge 0) { throw 'CacheRoot cannot contain a semicolon: Go interprets it as a GOPATH list separator' }
+Assert-GoCachePath $CacheRoot
 $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
 if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }

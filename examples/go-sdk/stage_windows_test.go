@@ -553,7 +553,7 @@ try {
         $alias = Join-Path $parent $name
         New-Item -ItemType Junction -Path $alias -Target $target | Out-Null
         # Reproduce the previous cache-child setup following the existing tree.
-        $old = New-AnchoredDirectory $alias
+        $old = New-AnchoredDirectory (Resolve-DirectoryDestination $alias)
         if ($old -ine $target) { throw 'Old same-drive reuse negative control did not reproduce' }
         $rejected = $false
         try { New-FreshAnchoredDirectory $parent $name | Out-Null } catch { $rejected = $true }
@@ -785,7 +785,7 @@ func TestTraverseOnlyAncestorPreservesLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; $source=Get-Content -LiteralPath (Join-Path $env:H0_ACL_SOURCE 'replay.ps1') -Raw -Encoding utf8; $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$null,[ref]$null); $resolver=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DirectoryDestination'},$true); Invoke-Expression $resolver.Extent.Text; $start=$source.IndexOf('# Native calls are defined'); $end=$source.IndexOf('$cacheProvider = $null'); Invoke-Expression $source.Substring($start,$end-$start); try { $folder=New-AnchoredDirectory (Join-Path $env:H0_ACL_SELECTED 'new child'); $blocked=$false; try{[IO.Directory]::Move($env:H0_ACL_PARENT,$env:H0_ACL_PARENT+'-moved')}catch{$blocked=$true}; if(-not $blocked){throw 'PowerShell ancestor was not anchored'}; [IO.File]::WriteAllText((Join-Path $folder 'writable.txt'),'owned') } finally {for($index=$pathHandles.Count-1;$index -ge 0;$index--){$null=$restoreNative::Close($pathHandles[$index])}}`)
+	probe := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; $source=Get-Content -LiteralPath (Join-Path $env:H0_ACL_SOURCE 'replay.ps1') -Raw -Encoding utf8; $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$null,[ref]$null); $resolver=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DirectoryDestination'},$true); Invoke-Expression $resolver.Extent.Text; $start=$source.IndexOf('# Native calls are defined'); $end=$source.IndexOf('$cacheProvider = $null'); Invoke-Expression $source.Substring($start,$end-$start); try { $folder=New-AnchoredDirectory (Resolve-DirectoryDestination (Join-Path $env:H0_ACL_SELECTED 'new child')); $blocked=$false; try{[IO.Directory]::Move($env:H0_ACL_PARENT,$env:H0_ACL_PARENT+'-moved')}catch{$blocked=$true}; if(-not $blocked){throw 'PowerShell ancestor was not anchored'}; [IO.File]::WriteAllText((Join-Path $folder 'writable.txt'),'owned') } finally {for($index=$pathHandles.Count-1;$index -ge 0;$index--){$null=$restoreNative::Close($pathHandles[$index])}}`)
 	probe.Env = append(setup.Env, "H0_ACL_SOURCE="+source, "H0_ACL_SELECTED="+alias)
 	if output, err := probe.CombinedOutput(); err != nil {
 		t.Fatalf("traverse-only launcher probe: %s %v", output, err)
@@ -842,5 +842,46 @@ func TestSemicolonCacheRootRejectedBeforeOutputs(t *testing.T) {
 	}
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "owned marker" {
 		t.Fatal("target marker changed")
+	}
+}
+
+func TestCheckedRootRejectsJunctionInsertedAfterPreflight(t *testing.T) {
+	directory := t.TempDir()
+	source, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+$ErrorActionPreference='Stop'
+$source=Get-Content -LiteralPath (Join-Path $env:H0_RACE_SOURCE 'replay.ps1') -Raw -Encoding utf8
+$ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$null,[ref]$null)
+$resolver=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DirectoryDestination'},$true)
+Invoke-Expression $resolver.Extent.Text
+$start=$source.IndexOf('# Native calls are defined');$end=$source.IndexOf('$cacheProvider = $null')
+Invoke-Expression $source.Substring($start,$end-$start)
+$missing=Join-Path $env:H0_RACE_TEST 'missing'
+$target=Join-Path $env:H0_RACE_TEST 'redirect;target'
+New-Item -ItemType Directory -Path $target | Out-Null
+$marker=Join-Path $target 'preserve.txt';[IO.File]::WriteAllText($marker,'owned marker')
+# Resolve and validate while the component is still missing.
+$checked=Resolve-DirectoryDestination (Join-Path $missing 'must-not-create')
+Assert-GoCachePath $checked
+New-Item -ItemType Junction -Path $missing -Target $target | Out-Null
+# Real old-control resolution follows the newly inserted junction after the
+# earlier check, producing the incompatible Go path that bypassed preflight.
+$old=Resolve-DirectoryDestination $checked
+if($old -notlike '*;*' -or $old -ine (Join-Path $target 'must-not-create')){throw 'Old late-resolution negative did not reproduce'}
+$rejected=$false
+try { New-AnchoredDirectory $checked | Out-Null } catch { $rejected=$true }
+try {
+ if(-not $rejected){throw 'Checked root followed a late junction'}
+ if(Test-Path -LiteralPath (Join-Path $target 'must-not-create')){throw 'Late target received output'}
+ if([IO.File]::ReadAllText($marker) -ne 'owned marker'){throw 'Late target marker changed'}
+} finally {for($index=$pathHandles.Count-1;$index -ge 0;$index--){$null=$restoreNative::Close($pathHandles[$index])}}
+`
+	command := exec.Command("pwsh", "-NoProfile", "-Command", script)
+	command.Env = append(os.Environ(), "H0_RACE_SOURCE="+source, "H0_RACE_TEST="+directory)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("checked-root race regression: %s %v", output, err)
 	}
 }
