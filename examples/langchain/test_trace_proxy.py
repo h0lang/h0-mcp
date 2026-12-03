@@ -6,6 +6,7 @@ native executable. It retains real Popen children and pipes, and lets an older
 two-argument proxy participate without altering that preserved source file.
 """
 import argparse
+import hashlib
 import json
 import os
 import queue
@@ -100,18 +101,211 @@ class TraceProxyTests(unittest.TestCase):
         self.start('sys.stdin.read()\n', self.root/'absent'/'trace.jsonl')
         self.finish(b'{"id":1}\n', expected='failure')
 
-    def test_trace_write_failure_after_start_releases_stdout(self):
-        self.trace.touch()
-        ready=self.root/'ready'
-        self.start(f'Path({str(self.trace)!r}).rename({str(self.trace)+".old"!r})\n'
-                   f'Path({str(self.trace)!r}).mkdir()\n'
-                   f'Path({str(ready)!r}).write_text("ready")\n'
-                   'sys.stdin.read()\n')
+    def test_existing_trace_file_is_rejected_without_modification(self):
+        original=b'Existing user data must stay unchanged.\n'
+        self.trace.write_bytes(original)
+        self.start('sys.stdin.read()\n')
+        self.finish(b'{"id":1}\n',expected='failure')
+        self.assertEqual(self.trace.read_bytes(),original)
+
+    @unittest.skipIf(os.name == 'nt','POSIX symlink test without Windows privileges')
+    def test_initial_trace_symlink_is_rejected_without_touching_victim(self):
+        victim=self.root/'victim.txt'
+        original=b'Victim contents must stay unchanged.\n'
+        victim.write_bytes(original)
+        self.trace.symlink_to(victim)
+        self.start('sys.stdin.read()\n')
+        self.finish(b'{"id":1}\n',expected='failure')
+        self.assertTrue(self.trace.is_symlink())
+        self.assertEqual(victim.read_bytes(),original)
+
+    def check_trace_path_swap(self, symlink=False):
+        victim=self.root/'victim.txt'
+        retained=self.root/'owned-original.jsonl'
+        original=b'Victim contents must stay unchanged.\n'
+        victim.write_bytes(original)
+        ready=self.root/'native-ready'
+        self.start(f'Path({str(ready)!r}).write_text("ready")\n'
+                   'for line in sys.stdin.buffer:\n sys.stdout.buffer.write(line); sys.stdout.buffer.flush()\n')
         end=time.monotonic()+8
         while not ready.exists() and self.proxy.poll() is None and time.monotonic()<end:
-            time.sleep(0.02)
-        self.assertTrue(ready.exists(), 'Fixture did not become ready')
-        self.finish(b'{"id":1}\n', expected='failure')
+            time.sleep(.02)
+        self.assertTrue(ready.exists(),'Path-swap fixture did not become ready')
+        blocked=False
+        try:
+            self.trace.rename(retained)
+        except PermissionError:
+            if os.name!='nt': raise
+            # Windows may deny renaming the held descriptor. No victim is used.
+            blocked=True
+        if not blocked:
+            if symlink:
+                self.trace.symlink_to(victim)
+            else:
+                os.replace(victim,self.trace)
+        payload=b'{"id":71,"probe":"after-path-swap"}\n'
+        output,_=self.finish(payload)
+        self.assertEqual(output,payload)
+        if blocked:
+            self.assertEqual(victim.read_bytes(),original)
+            actual=self.trace
+        else:
+            self.assertEqual((victim if symlink else self.trace).read_bytes(),original,
+                             'Trace path substitution modified the victim file')
+            actual=retained
+        records=[json.loads(line) for line in actual.read_text().splitlines()]
+        self.assertEqual([row['direction'] for row in records],['request','response'])
+        print('Trace path swap: '+('denied by Windows while held' if blocked else 'original descriptor retained'),file=sys.stderr)
+
+    def test_regular_file_path_swap_cannot_redirect_trace_writes(self):
+        self.check_trace_path_swap()
+
+    @unittest.skipIf(os.name == 'nt','POSIX symlink test without Windows privileges')
+    def test_post_start_symlink_cannot_redirect_trace_writes(self):
+        self.check_trace_path_swap(symlink=True)
+
+    def test_trace_write_failure_after_start_releases_stdout(self):
+        wrapper=self.root/'trace-fd-write-fault.py'
+        ready=self.root/'ready'
+        reached=self.root/'fd-write-failure-reached'
+        script=r"""import os,runpy,sys
+from pathlib import Path
+original_open=os.open
+original_write=os.write
+trace_fd=None
+def open_trace(path,*args,**kwargs):
+ global trace_fd
+ fd=original_open(path,*args,**kwargs)
+ if os.fspath(path)==TRACE: trace_fd=fd
+ return fd
+def write(fd,data):
+ if fd==trace_fd and b'"direction": "request"' in bytes(data):
+  Path(REACHED).write_text('owned trace fd write failed')
+  raise OSError('injected owned trace descriptor write failure')
+ return original_write(fd,data)
+os.open=open_trace
+os.write=write
+proxy=sys.argv[1]
+sys.argv=sys.argv[1:]
+runpy.run_path(proxy,run_name='__main__')
+"""
+        settings='TRACE='+repr(str(self.trace))+'\nREACHED='+repr(str(reached))+'\n'
+        wrapper.write_text(settings+script,encoding='utf-8')
+        child=('import sys\nfrom pathlib import Path\n'
+               f'Path({str(ready)!r}).write_text("ready")\n'
+               'sys.stdin.buffer.read()\n')
+        self.proxy=subprocess.Popen([sys.executable,'-O','-B',str(wrapper),
+                                     str(OPTIONS.proxy),sys.executable,str(self.trace),
+                                     '-u','-c',child],stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        end=time.monotonic()+8
+        while not ready.exists() and self.proxy.poll() is None and time.monotonic()<end:
+            time.sleep(.02)
+        self.assertTrue(ready.exists(),'Owned-fd write fixture did not become ready')
+        self.finish(b'{"id":1}\n',expected='failure')
+        self.assertTrue(reached.exists(),'Failure injection missed the owned trace descriptor')
+
+    def start_frame_limit_observer(self, body):
+        wrapper=self.root/'frame-limit-observer.py'
+        report=self.root/'frame-limit-ownership.json'
+        script=r"""import json,runpy,subprocess,sys
+from pathlib import Path
+original_popen=subprocess.Popen
+previous_trace=sys.gettrace()
+owned=[]
+causes=[]
+def spawn(*args,**kwargs):
+ child=original_popen(*args,**kwargs)
+ owned.append(child)
+ return child
+def observe(frame,event,arg):
+ if event=='exception' and frame.f_code.co_filename==proxy and frame.f_code.co_name=='main':
+  error=arg[1]
+  while error is not None:
+   causes.append(type(error).__name__+': '+str(error))
+   error=error.__cause__
+ return observe
+subprocess.Popen=spawn
+status=0
+try:
+ proxy=sys.argv[1]
+ sys.argv=sys.argv[1:]
+ sys.settrace(observe)
+ runpy.run_path(proxy,run_name='__main__')
+except SystemExit as error:
+ status=error.code
+finally:
+ sys.settrace(previous_trace)
+ subprocess.Popen=original_popen
+ state={'owned_children':len(owned),'causes':causes}
+ if owned:
+  child=owned[0]
+  state['child_reaped_before_fixture_cleanup']=child.poll() is not None
+  if child.poll() is None:
+   child.terminate()
+   try: child.wait(timeout=1)
+   except subprocess.TimeoutExpired: child.kill();child.wait(timeout=3)
+ Path(REPORT).write_text(json.dumps(state))
+sys.exit(status)
+"""
+        wrapper.write_text('REPORT='+repr(str(report))+'\n'+script,encoding='utf-8')
+        self.proxy=subprocess.Popen([sys.executable,'-O','-B',str(wrapper),
+                                     str(OPTIONS.proxy),sys.executable,str(self.trace),
+                                     '-u','-c','import sys\n'+body],stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        return report
+
+    def check_frame_limit_failure(self, report):
+        self.proxy.wait(timeout=8)
+        self.finish(expected='failure')
+        state=json.loads(report.read_text())
+        self.assertEqual(state['owned_children'],1)
+        self.assertTrue(state['child_reaped_before_fixture_cleanup'])
+        self.assertIn('ValueError: Frame exceeds the 4 MiB byte limit',state['causes'])
+
+    def test_oversized_unterminated_input_is_rejected_and_child_reaped(self):
+        report=self.start_frame_limit_observer('sys.stdin.buffer.read()\n')
+        try:
+            self.proxy.stdin.write(b'x'*(4*1024*1024+1))
+            self.proxy.stdin.flush()
+        except BrokenPipeError:
+            pass
+        # Keep caller stdin open: rejection must happen before EOF or JSON parse.
+        self.check_frame_limit_failure(report)
+
+    def test_oversized_unterminated_output_is_rejected_and_child_reaped(self):
+        report=self.start_frame_limit_observer(
+            'sys.stdout.buffer.write(b"x"*(4*1024*1024+1));sys.stdout.buffer.flush()\n'
+            'sys.stdin.buffer.read()\n')
+        self.check_frame_limit_failure(report)
+
+    def check_exact_frame_limit(self, newline):
+        self.start('for line in sys.stdin.buffer:\n sys.stdout.buffer.write(line);sys.stdout.buffer.flush()\n')
+        prefix=b'{"id":72,"value":"'
+        suffix=b'"}'
+        payload=prefix+b'x'*(4*1024*1024-len(prefix)-len(suffix))+suffix
+        if newline: payload+=b'\n'
+        output,_=self.finish(payload)
+        self.assertEqual(len(output),len(payload))
+        self.assertEqual(hashlib.sha256(output).digest(),hashlib.sha256(payload).digest())
+        records=[json.loads(line) for line in self.trace.read_text().splitlines()]
+        self.assertEqual([row['direction'] for row in records],['request','response'])
+
+    def test_exact_frame_limit_with_LF_passes(self):
+        self.check_exact_frame_limit(newline=True)
+
+    def test_exact_frame_limit_at_EOF_passes(self):
+        self.check_exact_frame_limit(newline=False)
+
+    def test_many_small_frames_may_exceed_limit_in_aggregate(self):
+        self.start('for line in sys.stdin.buffer:\n sys.stdout.buffer.write(line);sys.stdout.buffer.flush()\n')
+        frame=b'{"id":73,"value":"'+b'x'*65500+b'"}\n'
+        payload=frame*70
+        self.assertGreater(len(payload),4*1024*1024)
+        output,_=self.finish(payload)
+        self.assertEqual(len(output),len(payload))
+        self.assertEqual(hashlib.sha256(output).digest(),hashlib.sha256(payload).digest())
+        self.assertEqual(len(self.trace.read_text().splitlines()),140)
 
     def test_malformed_input_terminates_waiting_child(self):
         self.start('sys.stdin.read()\n')

@@ -9,6 +9,26 @@ import sys
 import threading
 
 
+MAX_FRAME_BYTES = 4 * 1024 * 1024
+
+
+def framed_lines(pending, chunk):
+    """Yield complete frames; the byte cap excludes the LF delimiter."""
+    start = 0
+    while start < len(chunk):
+        end = chunk.find(b'\n', start)
+        stop = len(chunk) if end < 0 else end
+        if len(pending) + stop - start > MAX_FRAME_BYTES:
+            raise ValueError('Frame exceeds the 4 MiB byte limit')
+        pending.extend(memoryview(chunk)[start:stop])
+        if end < 0:
+            return
+        line = bytes(pending) + b'\n'
+        pending.clear()
+        yield line
+        start = end + 1
+
+
 def write_all(fd, data):
     view = memoryview(data)
     while view:
@@ -62,16 +82,10 @@ def main(argv):
         import msvcrt
         msvcrt.setmode(0, os.O_BINARY)
         msvcrt.setmode(1, os.O_BINARY)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
-
-    def open_trace():
-        fd = os.open(destination, flags, 0o600)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            os.close(fd)
-            raise ValueError('Trace destination must be a regular file')
-        return fd
-
-    os.close(open_trace())
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+             getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0))
+    trace_fd = None
+    normal_complete = False
     ownership_lock = threading.Lock()
     startup_allowed = True
     pipe_owners = {'stdin': False, 'stdout': False}
@@ -85,6 +99,10 @@ def main(argv):
         interrupt_pending = True
 
     try:
+        # Create one new file exclusively and retain its identity for the session.
+        trace_fd = os.open(destination, flags, 0o600)
+        if not stat.S_ISREG(os.fstat(trace_fd).st_mode):
+            raise ValueError('Trace destination must be a new regular file')
         # Preserve ignored/custom SIGINT handlers. For the CLI default, defer
         # Ctrl+C until Popen has returned and its owned child is bound locally.
         if defer_default_interrupt:
@@ -117,11 +135,7 @@ def main(argv):
                 entry['forwarding'] = forwarding
             line = json.dumps(entry, ensure_ascii=True).encode()+b'\n'
             with log_lock:
-                fd = open_trace()
-                try:
-                    write_all(fd, line)
-                finally:
-                    os.close(fd)
+                write_all(trace_fd, line)
 
         if os.name == 'nt':
             import ctypes
@@ -172,7 +186,7 @@ def main(argv):
         def forward_input():
             nonlocal input_state
             try:
-                pending = b''
+                pending = bytearray()
                 while not fatal.is_set():
                     with input_condition:
                         if not accepting_input:
@@ -188,13 +202,11 @@ def main(argv):
                         input_state = 'processing'
                     if not chunk:
                         if pending:
-                            send(pending)
+                            send(bytes(pending))
                         break
-                    pending += chunk
                     peer_closed = False
-                    while b'\n' in pending:
-                        line, pending = pending.split(b'\n', 1)
-                        if not send(line+b'\n', forward=not peer_closed):
+                    for line in framed_lines(pending, chunk):
+                        if not send(line, forward=not peer_closed):
                             peer_closed = True
                     if peer_closed:
                         # Resolve all complete frames already admitted in this
@@ -218,19 +230,17 @@ def main(argv):
 
         def forward_output():
             try:
-                pending = b''
+                pending = bytearray()
                 while True:
                     chunk = os.read(process.stdout.fileno(), 65536)
                     if not chunk:
                         if pending:
                             log('response', json.loads(pending))
-                            write_all(1, pending)
+                            write_all(1, bytes(pending))
                         break
-                    pending += chunk
-                    while b'\n' in pending:
-                        line, pending = pending.split(b'\n', 1)
+                    for line in framed_lines(pending, chunk):
                         log('response', json.loads(line))
-                        write_all(1, line+b'\n')
+                        write_all(1, line)
                 # All responses have drained. Physically release the caller's read
                 # pipe before waiting for a child that may still need caller EOF.
                 fd = os.open(os.devnull, os.O_WRONLY | getattr(os, 'O_BINARY', 0))
@@ -267,6 +277,7 @@ def main(argv):
                     if input_state in ('waiting', 'done'):
                         if fatal.is_set():
                             continue
+                        normal_complete = True
                         return 128-status if os.name == 'posix' and status < 0 else status
                     input_condition.wait(timeout=0.01)
             fatal.wait(timeout=0.01)
@@ -275,17 +286,23 @@ def main(argv):
             # A late-starting worker must not touch a pipe cleanup owns.
             startup_allowed = False
             unowned = [name for name, claimed in pipe_owners.items() if not claimed]
-        if process is not None:
-            try:
-                stop_child(process)
-            finally:
-                for name in unowned:
-                    try:
-                        getattr(process, name).close()
-                    except OSError:
-                        pass
-        # Active I/O workers retain their descriptors until worker/process
-        # teardown, avoiding reuse races with an in-flight raw syscall.
+        try:
+            if process is not None:
+                try:
+                    stop_child(process)
+                finally:
+                    for name in unowned:
+                        try:
+                            getattr(process, name).close()
+                        except OSError:
+                            pass
+        finally:
+            if trace_fd is not None and (normal_complete or len(unowned) == 2):
+                os.close(trace_fd)
+        # On fatal failure, active raw workers may still be using the trace or
+        # pipe descriptors. Leave those process-owned handles for CLI teardown
+        # instead of closing/reusing an in-flight worker descriptor.
+
 
 
 if __name__ == '__main__':
