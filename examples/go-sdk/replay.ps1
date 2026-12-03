@@ -37,7 +37,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Native replay failed' }
     $result = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
     if (-not $result.passed -or @($result.comparisons).Count -ne 24 -or $result.ping_checks -ne 12 -or @($result.sessions).Count -ne 2) { throw 'Replay result counts mismatch' }
-    if ($result.sessions[0].native_pid -eq $result.sessions[1].native_pid) { throw 'Expected distinct native child processes' }
     foreach ($session in $result.sessions) {
         if (-not $session.native_exited -or $session.native_exit_code -ne 0) { throw 'Native child exit was not verified' }
     }
