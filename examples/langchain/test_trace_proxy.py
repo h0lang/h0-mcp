@@ -286,6 +286,56 @@ class TraceProxyTests(unittest.TestCase):
         self.finish(b'{"id":18,"probe":"slow-trace-failure"}\n',expected=1)
         self.assertTrue((self.root/'trace-failed').exists())
 
+    def check_post_spawn_setup_cleanup(self, fault_kind):
+        wrapper=self.root/'post-spawn-fault.py'
+        ready=self.root/'owned-native-ready'
+        report=self.root/'ownership.json'
+        code=("import json,runpy,subprocess,sys,threading,time\nfrom pathlib import Path\n"
+              "original_popen=subprocess.Popen\noriginal_lock=threading.Lock\nowned=[]\narmed=False\ninjected=False\n"
+              "def spawn(*args,**kwargs):\n global armed\n"
+              " child=original_popen(*args,**kwargs)\n owned.append(child)\n"
+              " end=time.monotonic()+8\n"
+              f" while not Path({str(ready)!r}).exists():\n"
+              "  if time.monotonic()>end: raise RuntimeError('Owned child fixture not ready')\n"
+              "  time.sleep(.01)\n armed=True\n return child\n"
+              "def lock(*args,**kwargs):\n global armed,injected\n"
+              " if armed:\n  armed=False\n  injected=True\n"
+              +( "  raise KeyboardInterrupt('post-spawn setup interruption')\n" if fault_kind=='interrupt'
+                 else "  raise OSError('post-spawn setup allocation failure')\n")
+              +" return original_lock(*args,**kwargs)\n"
+              +"subprocess.Popen=spawn\nthreading.Lock=lock\nstatus=0\n"
+              +"try:\n proxy=sys.argv[1]\n sys.argv=sys.argv[1:]\n runpy.run_path(proxy,run_name='__main__')\n"
+              +"except SystemExit as error:\n status=error.code\n"
+              +"finally:\n armed=False\n threading.Lock=original_lock\n subprocess.Popen=original_popen\n"
+              +" state={'fault_injected':injected,'owned_children':len(owned)}\n"
+              +" if owned:\n  child=owned[0]\n  state.update(child_reaped_before_fixture_cleanup=child.poll() is not None,stdin_closed_before_fixture_cleanup=child.stdin.closed,stdout_closed_before_fixture_cleanup=child.stdout.closed)\n"
+              +"  if child.poll() is None:\n   child.terminate()\n   try: child.wait(timeout=1)\n   except subprocess.TimeoutExpired: child.kill();child.wait(timeout=3)\n"
+              +"  child.stdin.close();child.stdout.close()\n"
+              +f" Path({str(report)!r}).write_text(json.dumps(state))\n"
+              +"sys.exit(status)\n")
+        wrapper.write_text(code,encoding='utf-8')
+        child=('import sys\nfrom pathlib import Path\n'
+               f'Path({str(ready)!r}).write_text("ready")\n'
+               'sys.stdin.buffer.read()\n')
+        self.proxy=subprocess.Popen([sys.executable,'-O','-B',str(wrapper),
+                                     str(OPTIONS.proxy),sys.executable,str(self.trace),
+                                     '-u','-c',child],stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        self.finish(expected=130 if fault_kind=='interrupt' else 1)
+        state=json.loads(report.read_text())
+        self.assertTrue(state['fault_injected'],'Fixture did not reach post-Popen setup')
+        self.assertEqual(state['owned_children'],1)
+        self.assertTrue(state['child_reaped_before_fixture_cleanup'],
+                        'Proxy left its real child alive after setup failure')
+        self.assertTrue(state['stdin_closed_before_fixture_cleanup'])
+        self.assertTrue(state['stdout_closed_before_fixture_cleanup'])
+
+    def test_post_spawn_setup_exception_reaps_owned_child_and_closes_pipes(self):
+        self.check_post_spawn_setup_cleanup('exception')
+
+    def test_post_spawn_setup_KeyboardInterrupt_reaps_owned_child_and_closes_pipes(self):
+        self.check_post_spawn_setup_cleanup('interrupt')
+
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')
         self.finish(expected=7)

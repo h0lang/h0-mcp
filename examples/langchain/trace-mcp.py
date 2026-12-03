@@ -40,6 +40,19 @@ def best_effort_error(error):
             pass
 
 
+def stop_child(process):
+    if process.poll() is None:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+
+
 def main(argv):
     if len(argv) < 2:
         raise ValueError('Expected executable and trace destination')
@@ -58,170 +71,159 @@ def main(argv):
         return fd
 
     os.close(open_trace())
+    workers_started = False
     process = subprocess.Popen([binary, *child_args], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, bufsize=0)
-    log_lock = threading.Lock()
-    fatal = threading.Event()
-    response_done = threading.Event()
-    input_condition = threading.Condition()
-    accepting_input = True
-    input_state = 'starting'
-    failures = queue.SimpleQueue()
+    try:
+        log_lock = threading.Lock()
+        fatal = threading.Event()
+        response_done = threading.Event()
+        input_condition = threading.Condition()
+        accepting_input = True
+        input_state = 'starting'
+        failures = queue.SimpleQueue()
 
-    def fail(error):
-        failures.put(error)
-        fatal.set()
-        with input_condition:
-            input_condition.notify_all()
-
-    def log(direction, message, forwarding=None):
-        entry = {'process_id': os.getpid(), 'direction': direction, 'message': message}
-        if forwarding is not None:
-            entry['forwarding'] = forwarding
-        line = json.dumps(entry, ensure_ascii=True).encode()+b'\n'
-        with log_lock:
-            fd = open_trace()
-            try:
-                write_all(fd, line)
-            finally:
-                os.close(fd)
-
-    def stop_child():
-        if process.poll() is None:
-            try:
-                process.terminate()
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=3)
-
-    if os.name == 'nt':
-        import ctypes
-        import errno
-        from ctypes import wintypes
-        import msvcrt
-        # Use the documented Win32 result on this pipe from the first write.
-        # The CRT can otherwise collapse peer half-close into generic EINVAL.
-        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-        write_file = kernel.WriteFile
-        write_file.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
-                               ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
-        write_file.restype = wintypes.BOOL
-        input_handle = wintypes.HANDLE(msvcrt.get_osfhandle(process.stdin.fileno()))
-
-        def write_input(data):
-            offset = 0
-            while offset < len(data):
-                chunk = data[offset:offset+65536]
-                buffer = ctypes.create_string_buffer(chunk)
-                written = wintypes.DWORD()
-                if not write_file(input_handle, buffer, len(chunk), ctypes.byref(written), None):
-                    code = ctypes.get_last_error()
-                    if code in (109, 232, 233):
-                        raise BrokenPipeError(errno.EPIPE, f'Native stdin peer closed (Win32 {code})')
-                    raise ctypes.WinError(code)
-                if not written.value:
-                    raise OSError('Native stdin write made no progress')
-                offset += written.value
-    else:
-        def write_input(data):
-            write_all(process.stdin.fileno(), data)
-
-    def send(line, forward=True):
-        # Request records describe admitted input, not confirmed native delivery.
-        log('request', json.loads(line),
-            forwarding='attempted' if forward else 'not-attempted-peer-closed')
-        if not forward:
-            return False
-        try:
-            write_input(line)
-        except BrokenPipeError:
-            # Peer stdin half-close ends only input forwarding. It may still be
-            # producing responses, so supervision must await drainage and exit.
-            return False
-        return True
-
-    def forward_input():
-        nonlocal input_state
-        try:
-            pending = b''
-            while not fatal.is_set():
-                with input_condition:
-                    if not accepting_input:
-                        return
-                    input_state = 'waiting'
-                    input_condition.notify_all()
-                chunk = os.read(0, 65536)
-                with input_condition:
-                    if not accepting_input:
-                        return
-                    # Admission precedes parsing/logging. All complete frames
-                    # in this accepted chunk resolve before the state can wait.
-                    input_state = 'processing'
-                if not chunk:
-                    if pending:
-                        send(pending)
-                    break
-                pending += chunk
-                peer_closed = False
-                while b'\n' in pending:
-                    line, pending = pending.split(b'\n', 1)
-                    if not send(line+b'\n', forward=not peer_closed):
-                        peer_closed = True
-                if peer_closed:
-                    # Resolve all complete frames already admitted in this
-                    # chunk, but accept no more caller bytes after peer close.
-                    return
-        except Exception as error:
-            fail(error)
-        finally:
+        def fail(error):
+            failures.put(error)
+            fatal.set()
             with input_condition:
-                input_state = 'closing'
                 input_condition.notify_all()
+
+        def log(direction, message, forwarding=None):
+            entry = {'process_id': os.getpid(), 'direction': direction, 'message': message}
+            if forwarding is not None:
+                entry['forwarding'] = forwarding
+            line = json.dumps(entry, ensure_ascii=True).encode()+b'\n'
+            with log_lock:
+                fd = open_trace()
+                try:
+                    write_all(fd, line)
+                finally:
+                    os.close(fd)
+
+        if os.name == 'nt':
+            import ctypes
+            import errno
+            from ctypes import wintypes
+            import msvcrt
+            # Use the documented Win32 result on this pipe from the first write.
+            # The CRT can otherwise collapse peer half-close into generic EINVAL.
+            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+            write_file = kernel.WriteFile
+            write_file.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
+                                   ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+            write_file.restype = wintypes.BOOL
+            input_handle = wintypes.HANDLE(msvcrt.get_osfhandle(process.stdin.fileno()))
+
+            def write_input(data):
+                offset = 0
+                while offset < len(data):
+                    chunk = data[offset:offset+65536]
+                    buffer = ctypes.create_string_buffer(chunk)
+                    written = wintypes.DWORD()
+                    if not write_file(input_handle, buffer, len(chunk), ctypes.byref(written), None):
+                        code = ctypes.get_last_error()
+                        if code in (109, 232, 233):
+                            raise BrokenPipeError(errno.EPIPE, f'Native stdin peer closed (Win32 {code})')
+                        raise ctypes.WinError(code)
+                    if not written.value:
+                        raise OSError('Native stdin write made no progress')
+                    offset += written.value
+        else:
+            def write_input(data):
+                write_all(process.stdin.fileno(), data)
+
+        def send(line, forward=True):
+            # Request records describe admitted input, not confirmed native delivery.
+            log('request', json.loads(line),
+                forwarding='attempted' if forward else 'not-attempted-peer-closed')
+            if not forward:
+                return False
             try:
-                process.stdin.close()
+                write_input(line)
             except BrokenPipeError:
-                pass
+                # Peer stdin half-close ends only input forwarding. It may still be
+                # producing responses, so supervision must await drainage and exit.
+                return False
+            return True
+
+        def forward_input():
+            nonlocal input_state
+            try:
+                pending = b''
+                while not fatal.is_set():
+                    with input_condition:
+                        if not accepting_input:
+                            return
+                        input_state = 'waiting'
+                        input_condition.notify_all()
+                    chunk = os.read(0, 65536)
+                    with input_condition:
+                        if not accepting_input:
+                            return
+                        # Admission precedes parsing/logging. All complete frames
+                        # in this accepted chunk resolve before the state can wait.
+                        input_state = 'processing'
+                    if not chunk:
+                        if pending:
+                            send(pending)
+                        break
+                    pending += chunk
+                    peer_closed = False
+                    while b'\n' in pending:
+                        line, pending = pending.split(b'\n', 1)
+                        if not send(line+b'\n', forward=not peer_closed):
+                            peer_closed = True
+                    if peer_closed:
+                        # Resolve all complete frames already admitted in this
+                        # chunk, but accept no more caller bytes after peer close.
+                        return
             except Exception as error:
                 fail(error)
-            with input_condition:
-                input_state = 'done'
-                input_condition.notify_all()
-
-    def forward_output():
-        try:
-            pending = b''
-            while True:
-                chunk = os.read(process.stdout.fileno(), 65536)
-                if not chunk:
-                    if pending:
-                        log('response', json.loads(pending))
-                        write_all(1, pending)
-                    break
-                pending += chunk
-                while b'\n' in pending:
-                    line, pending = pending.split(b'\n', 1)
-                    log('response', json.loads(line))
-                    write_all(1, line+b'\n')
-            # All responses have drained. Physically release the caller's read
-            # pipe before waiting for a child that may still need caller EOF.
-            fd = os.open(os.devnull, os.O_WRONLY | getattr(os, 'O_BINARY', 0))
-            try:
-                os.dup2(fd, 1)
             finally:
-                os.close(fd)
-        except Exception as error:
-            fail(error)
-        finally:
-            response_done.set()
+                with input_condition:
+                    input_state = 'closing'
+                    input_condition.notify_all()
+                try:
+                    process.stdin.close()
+                except BrokenPipeError:
+                    pass
+                except Exception as error:
+                    fail(error)
+                with input_condition:
+                    input_state = 'done'
+                    input_condition.notify_all()
 
-    # Raw daemon I/O never holds Python's standard-stream buffered locks. Main
-    # must not join a writer blocked on a caller that stopped reading.
-    completed = False
-    try:
+        def forward_output():
+            try:
+                pending = b''
+                while True:
+                    chunk = os.read(process.stdout.fileno(), 65536)
+                    if not chunk:
+                        if pending:
+                            log('response', json.loads(pending))
+                            write_all(1, pending)
+                        break
+                    pending += chunk
+                    while b'\n' in pending:
+                        line, pending = pending.split(b'\n', 1)
+                        log('response', json.loads(line))
+                        write_all(1, line+b'\n')
+                # All responses have drained. Physically release the caller's read
+                # pipe before waiting for a child that may still need caller EOF.
+                fd = os.open(os.devnull, os.O_WRONLY | getattr(os, 'O_BINARY', 0))
+                try:
+                    os.dup2(fd, 1)
+                finally:
+                    os.close(fd)
+            except Exception as error:
+                fail(error)
+            finally:
+                response_done.set()
+
+        # Raw daemon I/O never holds Python's standard-stream buffered locks. Main
+        # must not join a writer blocked on a caller that stopped reading.
+        workers_started = True
         threading.Thread(target=forward_input, daemon=True).start()
         threading.Thread(target=forward_output, daemon=True).start()
         while True:
@@ -237,13 +239,22 @@ def main(argv):
                     if input_state in ('waiting', 'done'):
                         if fatal.is_set():
                             continue
-                        completed = True
                         return 128-status if os.name == 'posix' and status < 0 else status
                     input_condition.wait(timeout=0.01)
             fatal.wait(timeout=0.01)
     finally:
-        if not completed:
-            stop_child()
+        try:
+            stop_child(process)
+        finally:
+            if not workers_started:
+                # No daemon owns these raw descriptors during setup failure.
+                for stream in (process.stdin, process.stdout):
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+        # Active I/O workers retain their descriptors until worker/process
+        # teardown, avoiding reuse races with an in-flight raw syscall.
 
 
 if __name__ == '__main__':
