@@ -23,6 +23,48 @@ def require(ok, message):
 
 
 @contextmanager
+def native_observer(native, children):
+    import _thread
+    import signal
+
+    original_popen = subprocess.Popen
+    original_sigint = signal.getsignal(signal.SIGINT)
+    state = {"creating": 0, "pending": False, "deferred_sigint_count": 0}
+
+    def on_sigint(signum, frame):
+        if state["creating"]:
+            state["pending"] = True
+            state["deferred_sigint_count"] += 1
+        else:
+            raise KeyboardInterrupt
+
+    class TrackingPopen(original_popen):
+        def __init__(self, command, *positional, **kwargs):
+            owned = (isinstance(command, (list, tuple)) and bool(command)
+                     and str(command[0]).lower() == str(native).lower())
+            if owned:
+                state["creating"] += 1
+            try:
+                super().__init__(command, *positional, **kwargs)
+            finally:
+                if owned:
+                    if getattr(self, "_child_created", False):
+                        children.append(self)
+                    state["creating"] -= 1
+                    if not state["creating"] and state["pending"]:
+                        state["pending"] = False
+                        _thread.interrupt_main()
+
+    try:
+        signal.signal(signal.SIGINT, on_sigint)
+        subprocess.Popen = TrackingPopen
+        yield state
+    finally:
+        subprocess.Popen = original_popen
+        signal.signal(signal.SIGINT, original_sigint)
+
+
+@contextmanager
 def staged_executable(output, verified_bytes, verified_digest):
     require(os.name == "nt", "This replay requires Windows")
     import ctypes
@@ -175,115 +217,106 @@ def run_replay(args, output, native, verified_digest, verified_size):
     cycle_children = []
     cycle_checks = []
     expected_cycles = 1 if args.negative else 3
-    original_popen = subprocess.Popen
+    with native_observer(native, children) as observer:
+        from openhands.sdk.mcp.config import MCPServer
+        from openhands.sdk.mcp.utils import create_mcp_tools
+        from openhands.sdk.mcp.tool import MCPToolDefinition, MCPToolExecutor
 
-    class TrackingPopen(original_popen):
-        def __init__(self, command, *positional, **kwargs):
-            super().__init__(command, *positional, **kwargs)
-            if isinstance(command, (list, tuple)) and str(command[0]).lower() == str(native).lower():
-                children.append(self)
+        vectors = [
+            ("", "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            ("abc", "YWJj", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            ("H0!", "SDAh", "d8b2e063ef206beffda80ece2b352ec5b4df306920a318d90c8c7e6ef106432c"),
+        ]
+        proof = {"sdk_version": "1.66.0", "platform": sys.platform,
+                 "python_version": sys.version.split()[0],
+                 "native_release": "v0.1.1", "native_bytes": verified_size,
+                 "native_sha256": verified_digest,
+                 "native_staged_and_locked": True,
+                 "negative": args.negative, "model_driven": False, "model_calls": 0,
+                 "client_layer": "OpenHands create_mcp_tools, MCPToolDefinition and MCPToolExecutor",
+                 "discoveries": [], "calls": [], "sdk_modules": {}}
+        for target in [create_mcp_tools, MCPToolDefinition, MCPToolExecutor]:
+            file = Path(inspect.getfile(target))
+            proof["sdk_modules"][target.__module__] = hashlib.sha256(file.read_bytes()).hexdigest()
+        failure = None
+        completed = False
+        interrupted = False
+        try:
+            for cycle in range(expected_cycles):
+                with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
+                                      transport="stdio", cwd=str(output))}, timeout=20) as client:
+                    tools = {tool.name: tool for tool in client.tools}
+                    require(set(tools) == {"h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"},
+                            "Unexpected discovered tool inventory")
+                    require(all(isinstance(tool, MCPToolDefinition) and
+                                isinstance(tool.executor, MCPToolExecutor) for tool in tools.values()),
+                            "Expected the real OpenHands tool and executor types")
+                    proof["discoveries"].append({"cycle": cycle, "tools": sorted(tools),
+                        "schemas": {name: tool.to_openai_tool() for name, tool in tools.items()}})
+                    for value, b64, digest in vectors[:1] if args.negative else vectors:
+                        for name, canonical in [("h0_base64", b64), ("h0_sha256", digest)]:
+                            expected = "INTENTIONAL_WRONG_REFERENCE" if args.negative else canonical
+                            action = tools[name].action_from_arguments({"input": value})
+                            observation = tools[name](action)
+                            require(not observation.is_error, "SDK returned a tool error")
+                            texts = [block.text for block in observation.content if hasattr(block, "text")]
+                            require(len(texts) == 2 and texts[0] == "[Tool '" + name + "' executed.]",
+                                    "Unexpected SDK observation shape")
+                            actual = texts[1]
+                            proof["calls"].append({"cycle": cycle, "name": name, "input": value,
+                                "actual": actual, "expected": expected, "matched": actual == expected,
+                                "canonical_expected": canonical, "canonical_matched": actual == canonical,
+                                "observation": observation.model_dump(mode="json")})
+                            verify_reference(actual, canonical, expected, args.negative)
+            completed = True
+        except KeyboardInterrupt:
+            interrupted = True
+            failure = ReplayError("Replay interrupted")
+            proof["error"] = {"type": "KeyboardInterrupt", "message": str(failure)}
+        except Exception as error:
+            failure = error
+            proof["error"] = {"type": type(error).__name__,
+                              "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
+        finally:
+            owned_cleanup = reap_owned_children(children, grace_seconds=0 if failure else 10)
+            def child_record(child):
+                exit_code = child.poll()
+                return {"pid": child.pid, "exit": exit_code, "reaped": exit_code is not None}
 
-    # Observe owned child PIDs only; actual SDK/FastMCP transport is unchanged.
-    subprocess.Popen = TrackingPopen
-    from openhands.sdk.mcp.config import MCPServer
-    from openhands.sdk.mcp.utils import create_mcp_tools
-    from openhands.sdk.mcp.tool import MCPToolDefinition, MCPToolExecutor
-
-    vectors = [
-        ("", "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
-        ("abc", "YWJj", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
-        ("H0!", "SDAh", "d8b2e063ef206beffda80ece2b352ec5b4df306920a318d90c8c7e6ef106432c"),
-    ]
-    proof = {"sdk_version": "1.66.0", "platform": sys.platform,
-             "python_version": sys.version.split()[0],
-             "native_release": "v0.1.1", "native_bytes": verified_size,
-             "native_sha256": verified_digest,
-             "native_staged_and_locked": True,
-             "negative": args.negative, "model_driven": False, "model_calls": 0,
-             "client_layer": "OpenHands create_mcp_tools, MCPToolDefinition and MCPToolExecutor",
-             "discoveries": [], "calls": [], "sdk_modules": {}}
-    for target in [create_mcp_tools, MCPToolDefinition, MCPToolExecutor]:
-        file = Path(inspect.getfile(target))
-        proof["sdk_modules"][target.__module__] = hashlib.sha256(file.read_bytes()).hexdigest()
-    failure = None
-    completed = False
-    interrupted = False
-    try:
-        for cycle in range(expected_cycles):
-            with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
-                                  transport="stdio", cwd=str(output))}, timeout=20) as client:
-                tools = {tool.name: tool for tool in client.tools}
-                require(set(tools) == {"h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"},
-                        "Unexpected discovered tool inventory")
-                require(all(isinstance(tool, MCPToolDefinition) and
-                            isinstance(tool.executor, MCPToolExecutor) for tool in tools.values()),
-                        "Expected the real OpenHands tool and executor types")
-                proof["discoveries"].append({"cycle": cycle, "tools": sorted(tools),
-                    "schemas": {name: tool.to_openai_tool() for name, tool in tools.items()}})
-                for value, b64, digest in vectors[:1] if args.negative else vectors:
-                    for name, canonical in [("h0_base64", b64), ("h0_sha256", digest)]:
-                        expected = "INTENTIONAL_WRONG_REFERENCE" if args.negative else canonical
-                        action = tools[name].action_from_arguments({"input": value})
-                        observation = tools[name](action)
-                        require(not observation.is_error, "SDK returned a tool error")
-                        texts = [block.text for block in observation.content if hasattr(block, "text")]
-                        require(len(texts) == 2 and texts[0] == "[Tool '" + name + "' executed.]",
-                                "Unexpected SDK observation shape")
-                        actual = texts[1]
-                        proof["calls"].append({"cycle": cycle, "name": name, "input": value,
-                            "actual": actual, "expected": expected, "matched": actual == expected,
-                            "canonical_expected": canonical, "canonical_matched": actual == canonical,
-                            "observation": observation.model_dump(mode="json")})
-                        verify_reference(actual, canonical, expected, args.negative)
-        completed = True
-    except KeyboardInterrupt:
-        interrupted = True
-        failure = ReplayError("Replay interrupted")
-        proof["error"] = {"type": "KeyboardInterrupt", "message": str(failure)}
-    except Exception as error:
-        failure = error
-        proof["error"] = {"type": type(error).__name__,
-                          "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
-    finally:
-        owned_cleanup = reap_owned_children(children, grace_seconds=0 if failure else 10)
-        def child_record(child):
-            exit_code = child.poll()
-            return {"pid": child.pid, "exit": exit_code, "reaped": exit_code is not None}
-
-        records = [child_record(child) for child in children]
-        cycles = [[child_record(child) for child in group] for group in cycle_children]
-        boundaries_verified = (len(cycle_checks) == expected_cycles and
-                               all(check["verified_before_next_cycle"] for check in cycle_checks))
-        started_cycles_verified = (len(cycle_checks) == len(cycles) and
-                                   all(check["verified_before_next_cycle"] for check in cycle_checks) and
-                                   valid_lifecycles(cycles, len(cycles), len(records),
-                                                    bool(owned_cleanup["forced_pids"])))
-        lifecycle_verified = (boundaries_verified and
-                              valid_lifecycles(cycles, expected_cycles, len(records),
-                                               bool(owned_cleanup["forced_pids"])))
-        proof["cleanup"] = {"children": records, "cycles": cycles,
-                            "cycle_counts": [len(group) for group in cycles],
-                            "expected_cycles": expected_cycles,
-                            "boundary_checks": cycle_checks,
-                            "boundary_checks_verified": boundaries_verified,
-                            "started_cycles_verified": started_cycles_verified,
-                            "all_observed_children_reaped": bool(records) and
-                            all(child["reaped"] for child in records),
-                            "all_observed_children_exit_zero": bool(records) and
-                            all(child["exit"] == 0 for child in records),
-                            "forced_cleanup_pids": owned_cleanup["forced_pids"],
-                            "cleanup_error_types": owned_cleanup["error_types"],
-                            "lifecycle_verified": lifecycle_verified}
-        if not started_cycles_verified:
-            failure = ReplayError("Owned native child lifecycle verification failed")
-            proof["error"] = {"type": "ReplayError", "message": str(failure)}
-        proof["blocked_socket_connect_audit_count"] = len(blocked)
-        proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
-        proof["completed"] = completed
-        proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
-        subprocess.Popen = original_popen
-        with (output / "proof.json").open("x", encoding="utf-8") as evidence:
-            evidence.write(json.dumps(proof, indent=2) + "\n")
+            records = [child_record(child) for child in children]
+            cycles = [[child_record(child) for child in group] for group in cycle_children]
+            boundaries_verified = (len(cycle_checks) == expected_cycles and
+                                   all(check["verified_before_next_cycle"] for check in cycle_checks))
+            started_cycles_verified = (len(cycle_checks) == len(cycles) and
+                                       all(check["verified_before_next_cycle"] for check in cycle_checks) and
+                                       valid_lifecycles(cycles, len(cycles), len(records),
+                                                        bool(owned_cleanup["forced_pids"])))
+            lifecycle_verified = (boundaries_verified and
+                                  valid_lifecycles(cycles, expected_cycles, len(records),
+                                                   bool(owned_cleanup["forced_pids"])))
+            proof["cleanup"] = {"children": records, "cycles": cycles,
+                                "cycle_counts": [len(group) for group in cycles],
+                                "expected_cycles": expected_cycles,
+                                "boundary_checks": cycle_checks,
+                                "boundary_checks_verified": boundaries_verified,
+                                "started_cycles_verified": started_cycles_verified,
+                                "all_observed_children_reaped": bool(records) and
+                                all(child["reaped"] for child in records),
+                                "all_observed_children_exit_zero": bool(records) and
+                                all(child["exit"] == 0 for child in records),
+                                "forced_cleanup_pids": owned_cleanup["forced_pids"],
+                                "cleanup_error_types": owned_cleanup["error_types"],
+                                "lifecycle_verified": lifecycle_verified}
+            if not started_cycles_verified:
+                failure = ReplayError("Owned native child lifecycle verification failed")
+                proof["error"] = {"type": "ReplayError", "message": str(failure)}
+            proof["blocked_socket_connect_audit_count"] = len(blocked)
+            proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
+            proof["completed"] = completed
+            proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
+    proof["deferred_sigint_count"] = observer["deferred_sigint_count"]
+    with (output / "proof.json").open("x", encoding="utf-8") as evidence:
+        evidence.write(json.dumps(proof, indent=2) + "\n")
     if interrupted:
         raise KeyboardInterrupt
     if failure:

@@ -8,7 +8,7 @@ This is a deterministic tool-bridge test. It creates no Agent, Conversation or m
 
 ## Tested platform and pins
 
-A keyboard interrupt during an observed SDK cycle exits 130 and writes an incomplete, failing proof, including when SDK startup is interrupted before the native child is created. Failed lifecycle checks remain recorded.
+A keyboard interrupt during an observed SDK cycle exits 130 and writes an incomplete, failing proof, including when SDK startup is interrupted before the native child is created. Failed lifecycle checks remain recorded. The observer defers SIGINT during native process creation until the child is registered for cleanup, then delivers the interrupt. Its temporary process observer and prior SIGINT handler are restored after cleanup.
 
 - Windows x64 with Python 3.13.14
 - `openhands-sdk==1.66.0`, with all tested client dependencies pinned in `requirements.txt`
@@ -33,6 +33,7 @@ $env:PIP_CACHE_DIR = Join-Path (Get-Location) 'pip-cache'
 $env:PYTHONDONTWRITEBYTECODE = '1'
 New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
 py -3.13 -B -m venv .venv
+if ($LASTEXITCODE -ne 0) { throw 'SDK environment creation failed' }
 & .\.venv\Scripts\python.exe -B -m pip install --no-compile -r requirements.txt
 if ($LASTEXITCODE -ne 0) { throw 'SDK installation failed' }
 & .\.venv\Scripts\python.exe -B -m pip check
