@@ -334,7 +334,7 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                 evidence.flush()
             # The owned CLI commits its terminal decision after the first writer closes.
             # The duplicate descriptor retains the newly created file without reopening its path.
-            if terminal_shutdown and all(child.poll() is not None for child in children):
+            if terminal_shutdown:
                 signal.signal(signal.SIGINT, signal.SIG_IGN)
                 observer["sealed"] = True
             if observer["pending"]:

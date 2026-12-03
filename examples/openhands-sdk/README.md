@@ -10,6 +10,8 @@ This is a deterministic tool-bridge test. It creates no Agent, Conversation or m
 
 During active SDK execution, SIGINT is recorded immediately and becomes a keyboard interrupt at the next protected checkpoint around discovery or tool invocation. An active SDK call may return or time out before that checkpoint. Cancellation exits 130 with an incomplete, failing proof. Failed lifecycle checks remain recorded. Native creation finishes registering its child before cleanup proceeds. Cleanup and the initial proof writer, including its close, keep recording SIGINT without throwing out of the finalization path. After cleanup and exclusive proof creation, the CLI seals its terminal decision, ignores further SIGINT during final shutdown, and publishes the final proof through its retained owned descriptor. Pending cancellation produces a failing proof and exit 130. The process observer is restored. Standalone observer use and failures before terminal sealing restore the exact prior SIGINT handler; the completed CLI keeps shutdown sealed until its process exits.
 
+The terminal decision follows the completed cleanup attempt, including a failed termination attempt. A cleanup failure produces a failing proof with observed live PIDs, exit states and cleanup error types. A process that the operating system would not terminate may survive this failed replay. Cancellation recorded before sealing exits 130; an already sealed lifecycle failure exits 1 and ignores later SIGINT. Success continues to require every expected native child to exit zero and be reaped.
+
 - Windows x64 with Python 3.13.14
 - `openhands-sdk==1.66.0`, with all tested client dependencies pinned in `requirements.txt`
 - h0-mcp v0.1.1 Windows x64, 49,152 bytes
