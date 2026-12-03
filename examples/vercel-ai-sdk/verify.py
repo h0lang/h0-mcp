@@ -30,9 +30,9 @@ def verify(path):
             if message['method']=='notifications/initialized':
                 require(message=={'jsonrpc':'2.0','method':'notifications/initialized'},'Invalid initialized notification envelope')
             else:
-                require(type(message.get('id')) is int and message['id']>=0 and not ({'result','error'} & message.keys()),'Invalid request envelope')
+                require(type(message.get('id')) is int and message['id']>=0 and set(message) in [{'jsonrpc','id','method'},{'jsonrpc','id','method','params'}],'Invalid request envelope')
         for message in received:
-            require(type(message.get('id')) is int and 'method' not in message and (('result' in message) != ('error' in message)),'Invalid response envelope')
+            require(type(message.get('id')) is int and set(message) in [{'jsonrpc','id','result'},{'jsonrpc','id','error'}],'Invalid response envelope')
         ids=[m['id'] for m in sent if 'id' in m]
         require(len(ids)==len(set(ids)) and len(received)==len(ids),'Missing or duplicate responses')
         require([m['id'] for m in received]==ids and all(m['jsonrpc']=='2.0' for m in sent+received),'Wire identity/order mismatch')
