@@ -29,6 +29,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Dependency download failed' }
     & $go mod verify
     if ($LASTEXITCODE -ne 0) { throw 'Dependency verification failed' }
+    $env:H0_TEST_BINARY = $binaryPath
+    & $go test -count=1 -v .
+    if ($LASTEXITCODE -ne 0) { throw 'Windows executable protection regressions failed' }
     $executable = Join-Path $work 'trial.exe'
     & $go build -mod=readonly -trimpath -o $executable .
     if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }

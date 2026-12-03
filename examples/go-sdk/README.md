@@ -22,10 +22,14 @@ Download `h0-mcp-windows-x64.exe` from the [public release](https://github.com/h
 
 Temporary files, module downloads, build cache and result files default to `D:\h0-go-sdk-replay-cache`. Use `-CacheRoot` to choose another D: directory. The script stops on a dependency, build, native process or reference-check failure and prints the result file path on success. It does not change your global Go configuration.
 
+The Windows runner copies at most 49,153 source bytes into a fresh staging directory, requires exactly 49,152 bytes and verifies the copy from a held read handle. That handle denies write/delete sharing, as does a handle for the containing directory. Both sessions execute the same protected path before those handles are closed and the owned staging file and empty directory are removed. This prevents ordinary concurrent file modification and replacement during the replay; it is not a defense against privileged interference. If a direct invocation's temporary directory is outside D:, staging falls back to the root of D:. Existing temporary paths are resolved and checked before staging writes.
+
+Before the replay, `replay.ps1` runs the permanent Windows regression tests. They reproduce the old mutable-path failure with an owned replacement executable, reject extensionless and oversized inputs, and verify that write, delete and file/directory rename attempts fail while two protected sessions complete. The source file may change after staging without changing the executed image.
+
 The 49,152-byte measurement applies only to the native H0 server. Go, its SDK dependencies and the compiled replay client are separate. This archive includes source and a recorded result, not either executable.
 
 ## Files and provenance
 
-In the replay archive, `main.go`, `go.mod` and `go.sum` are byte-identical to the tested source. `trial-result.json` contains the first trial and `public-script-result.json` contains the successful replay using the supplied PowerShell script. Each record has 24 reference comparisons, 12 pings and two fresh sessions; both records were independently checked. `proof.json` describes verification scope, while `SHA256SUMS` covers the other files. `replay.ps1` builds and runs a fresh trial.
+The replay source includes `main.go`, platform-specific staging helpers, Windows regression tests, `go.mod`, `go.sum` and `replay.ps1`. The public script builds a fresh trial and writes its JSON result. A released replay archive also records its tested source hashes, results, verification scope and checksums; source and evidence must be considered at the archive's stated revision.
 
 The source is distributed under Apache License 2.0; see `LICENSE`. H0 and this replay were prepared with AI assistance and maintainer authorization.
