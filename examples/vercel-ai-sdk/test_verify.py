@@ -150,4 +150,14 @@ schema_cases=0
 for tool_index in range(4):
     for kind in ['missing-schema','null-schema','empty-schema','wrong-type','missing-properties','wrong-property-type','missing-required','wrong-required','wrong-description','extra-descriptor-field']:
         schema_cases+=reject('descriptor-'+str(tool_index)+'-'+kind,lambda session:descriptor_mutation(session,tool_index,kind),'Pinned tool descriptor/schema mismatch',whole_session=True)
-print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases,'pinned_pagination_cases_rejected':pagination_cases,'pinned_descriptor_cases_rejected':schema_cases}))
+def nested_result_mutation(session,left,right,wire):
+    call=next(row['message'] for row in session['traffic'] if row['direction']=='sent' and row['message']['method']=='tools/call')
+    result=next(row['message']['result'] for row in session['traffic'] if row['direction']=='received' and row['message']['id']==call['id'])
+    if wire:result['structuredContent']={'owned':left}
+    session['comparisons'][0]['actual']['structuredContent']={'owned':right}
+
+json_type_cases=0
+for index,(left,right) in enumerate([(True,1),(False,0),(True,1.0),(False,0.0),(1,1.0),({'ok':True},{'ok':1}),([True],[1]),({'nested':[{'ok':False}]},{'nested':[{'ok':0}]})]):
+    for wire in [True,False]:
+        json_type_cases+=reject('nested-json-type-'+str(index)+'-'+str(wire),lambda session:nested_result_mutation(session,left,right,wire),'Native result mismatch' if wire else 'Converted result differs from wire/default error flag',whole_session=True)
+print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases,'pinned_pagination_cases_rejected':pagination_cases,'pinned_descriptor_cases_rejected':schema_cases,'unobserved_result_field_cases_rejected':json_type_cases}))

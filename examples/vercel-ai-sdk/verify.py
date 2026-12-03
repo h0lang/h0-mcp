@@ -65,9 +65,9 @@ def verify(path):
             require(wire['params']=={'name':name,'arguments':{'input':value}},'Tool input mismatch')
             require(row['tool']==name and row['input']==value and type(row['input_utf8_bytes']) is int and row['input_utf8_bytes']==len(data) and row['expected']==expected,'Reference inventory mismatch')
             result=replies[wire['id']]['result']
-            require(('isError' not in result or result['isError'] is False) and result['content']==[{'type':'text','text':expected}],'Native result mismatch')
+            require(type(result) is dict and set(result) in [{'content'},{'content','isError'}] and ('isError' not in result or result['isError'] is False) and result['content']==[{'type':'text','text':expected}],'Native result mismatch')
             # The SDK schema supplies the documented optional error flag as false.
-            require(row['actual'].get('isError') is False and row['actual']=={**result,'isError':result.get('isError',False)},'Converted result differs from wire/default error flag')
+            require(type(row['actual']) is dict and set(row['actual'])=={'content','isError'} and row['actual']['isError'] is False and row['actual']['content']==[{'type':'text','text':expected}],'Converted result differs from wire/default error flag')
             count+=1
     require(count==48 and type(report['reference_comparisons']) is int and report['reference_comparisons']==48,'Incomplete count')
     return count
