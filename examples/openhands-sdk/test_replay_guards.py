@@ -1,6 +1,7 @@
 """Standard-library guard regressions; no OpenHands SDK or native process runs."""
 import importlib.util
 import json
+import logging
 import os
 from pathlib import Path
 import signal
@@ -152,6 +153,44 @@ class CancellationTests(unittest.TestCase):
 
     def test_callback_during_final_serialization_keeps_committed_outcome(self):
         self.check_publication_callback(False)
+
+
+class RuntimeStateTests(unittest.TestCase):
+    def check_restoration(self, fail):
+        original_environment = dict(os.environ)
+        original_logging = logging.root.manager.disable
+        with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+            try:
+                try:
+                    with replay.replay_runtime(Path(folder)) as blocked:
+                        self.assertEqual(os.environ["LOG_TO_FILE"], "false")
+                        self.assertEqual(logging.root.manager.disable, logging.CRITICAL)
+                        self.assertTrue(Path(os.environ["TEMP"]).is_relative_to(Path(folder)))
+                        # Raise the real CPython audit event, without a socket or connection.
+                        with self.assertRaisesRegex(replay.ReplayError, "Non-loopback"):
+                            sys.audit("socket.connect", None, ("203.0.113.1", 80))
+                        self.assertEqual(len(blocked), 1)
+                        if fail:
+                            raise RuntimeError("unit-only injected failure")
+                except RuntimeError as error:
+                    if not fail or str(error) != "unit-only injected failure":
+                        raise
+                self.assertEqual(dict(os.environ), original_environment)
+                self.assertEqual(logging.root.manager.disable, original_logging)
+                # The installed hook is now inactive, so this emits no exception.
+                sys.audit("socket.connect", None, ("203.0.113.1", 80))
+                self.assertEqual(len(blocked), 1)
+            finally:
+                # Avoid retaining changed process settings if a regression fails a test.
+                os.environ.clear()
+                os.environ.update(original_environment)
+                logging.disable(original_logging)
+
+    def test_success_restores_environment_logging_and_deactivates_hook(self):
+        self.check_restoration(False)
+
+    def test_exception_restores_environment_logging_and_deactivates_hook(self):
+        self.check_restoration(True)
 
 
 if __name__ == "__main__":

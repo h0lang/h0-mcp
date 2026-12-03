@@ -254,27 +254,53 @@ def main(terminal_shutdown=False):
         return run_replay(args, output, staged, verified_digest, len(verified_bytes), terminal_shutdown)
 
 
+@contextmanager
+def replay_runtime(output):
+    keys = ('TEMP', 'TMP', 'TMPDIR', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'FASTMCP_HOME', 'HF_HOME', 'LOG_DIR', 'OPENHANDS_SUPPRESS_BANNER', 'LOG_LEVEL', 'LOG_TO_FILE', 'LITELLM_LOCAL_MODEL_COST_MAP', 'OTEL_SDK_DISABLED', 'DO_NOT_TRACK')
+    previous_environment = {key: os.environ.get(key) for key in keys}
+    previous_logging_disable = logging.root.manager.disable
+    audit_state = {"active": True}
+    try:
+        for key in ["TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE",
+                    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+                    "FASTMCP_HOME", "HF_HOME", "LOG_DIR"]:
+            directory = output / "runtime" / key.lower()
+            directory.mkdir(parents=True)
+            os.environ[key] = str(directory)
+        os.environ.update(OPENHANDS_SUPPRESS_BANNER="1", LOG_LEVEL="CRITICAL",
+                          LOG_TO_FILE="false", LITELLM_LOCAL_MODEL_COST_MAP="True",
+                          OTEL_SDK_DISABLED="true", DO_NOT_TRACK="1")
+        logging.disable(logging.CRITICAL)
+        blocked = []
+
+        def audit(event, values):
+            if not audit_state["active"]:
+                return
+            if event == "socket.connect":
+                address = values[1]
+                if isinstance(address, tuple) and address[0] not in ["127.0.0.1", "::1"]:
+                    blocked.append(True)
+                    raise ReplayError("Non-loopback socket.connect audit event rejected")
+
+        sys.addaudithook(audit)
+        yield blocked
+    finally:
+        audit_state["active"] = False
+        for key, previous in previous_environment.items():
+            if previous is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous
+        logging.disable(previous_logging_disable)
+
+
 def run_replay(args, output, native, verified_digest, verified_size, terminal_shutdown):
-    for key in ["TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE",
-                "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
-                "FASTMCP_HOME", "HF_HOME", "LOG_DIR"]:
-        directory = output / "runtime" / key.lower()
-        directory.mkdir(parents=True)
-        os.environ[key] = str(directory)
-    os.environ.update(OPENHANDS_SUPPRESS_BANNER="1", LOG_LEVEL="CRITICAL",
-                      LOG_TO_FILE="false", LITELLM_LOCAL_MODEL_COST_MAP="True",
-                      OTEL_SDK_DISABLED="true", DO_NOT_TRACK="1")
-    logging.disable(logging.CRITICAL)
-    blocked = []
+    with replay_runtime(output) as blocked:
+        return _run_replay(args, output, native, verified_digest, verified_size,
+                           terminal_shutdown, blocked)
 
-    def audit(event, values):
-        if event == "socket.connect":
-            address = values[1]
-            if isinstance(address, tuple) and address[0] not in ["127.0.0.1", "::1"]:
-                blocked.append(True)
-                raise ReplayError("Non-loopback socket.connect audit event rejected")
 
-    sys.addaudithook(audit)
+def _run_replay(args, output, native, verified_digest, verified_size, terminal_shutdown, blocked):
     children = []
     cycle_children = []
     cycle_checks = []
