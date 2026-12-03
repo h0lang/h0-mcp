@@ -320,9 +320,10 @@ def replay_runtime(output):
 
 def run_replay(args, output, native, verified_digest, verified_size, terminal_shutdown):
     children = []
-    with native_observer(native, children) as observer:
-        observer["active"] = True
-        try:
+    observer = None
+    try:
+        with native_observer(native, children) as observer:
+            observer["active"] = True
             with replay_runtime(output) as blocked:
                 proof, failure, interrupted = _run_replay(
                     args, output, native, verified_digest, verified_size,
@@ -343,10 +344,10 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                 raise ReplayError(proof["error"]["message"])
             require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
             return 0
-        except Exception:
-            if observer["pending"]:
-                raise KeyboardInterrupt
-            raise
+    except Exception:
+        if observer is not None and observer["pending"]:
+            raise KeyboardInterrupt
+        raise
 
 
 def _run_replay(args, output, native, verified_digest, verified_size, blocked, children, observer):

@@ -156,6 +156,45 @@ class CancellationTests(unittest.TestCase):
 
 
 class RuntimeStateTests(unittest.TestCase):
+    def test_pending_callback_during_observer_teardown_preserves_cancellation(self):
+        original_handler = signal.getsignal(signal.SIGINT)
+        original_signal = signal.signal
+        original_environment = dict(os.environ)
+        original_logging = logging.root.manager.disable
+        original_popen = subprocess.Popen
+        for phase in ["initialization", "provisional_sync"]:
+            injected = []
+
+            def during_handler_restore(signum, handler):
+                if signum == signal.SIGINT and handler is original_handler and not injected:
+                    injected.append(True)
+                    signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+                return original_signal(signum, handler)
+
+            def synthetic_execution(*args):
+                if phase == "initialization":
+                    raise RuntimeError("unit-only initialization failure")
+                args[-1]["finalizing"] = True
+                return {"passed": True, "completed": True,
+                        "cleanup": {"lifecycle_verified": True}}, None, False
+
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory(
+                    prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+                with patch.object(replay, "_run_replay", synthetic_execution), \
+                     patch.object(replay, "write_progress", return_value=None), \
+                     patch.object(replay.os, "fsync", side_effect=OSError("unit-only sync failure")), \
+                     patch.object(replay.signal, "signal", during_handler_restore):
+                    with self.assertRaises(KeyboardInterrupt):
+                        replay.run_replay(None, Path(folder), Path("unused.exe"), "unit", 0, False)
+                self.assertEqual(injected, [True])
+                self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
+                self.assertEqual(dict(os.environ), original_environment)
+                self.assertEqual(logging.root.manager.disable, original_logging)
+                self.assertIs(subprocess.Popen, original_popen)
+                if phase == "provisional_sync":
+                    proof = json.loads((Path(folder) / "proof.json").read_text())
+                    self.assertFalse(proof["passed"])
+
     def check_tempfile_cache(self, initialized):
         previous_cache = tempfile.tempdir
         try:
