@@ -349,6 +349,12 @@ owned=[]
 armed=False
 starts=0
 injected=False
+observed_exceptions=[]
+previous_trace=sys.gettrace()
+def observe(frame,event,arg):
+ if event=='exception' and frame.f_code.co_filename==proxy and frame.f_code.co_name=='main':
+  observed_exceptions.append({'type':type(arg[1]).__name__,'message':str(arg[1])})
+ return observe
 entered=threading.Event()
 def spawn(*args,**kwargs):
  global armed
@@ -382,15 +388,17 @@ status=0
 try:
  proxy=sys.argv[1]
  sys.argv=sys.argv[1:]
+ sys.settrace(observe)
  runpy.run_path(proxy,run_name='__main__')
 except SystemExit as error:
  status=error.code
 finally:
  armed=False
+ sys.settrace(previous_trace)
  subprocess.Popen=original_popen
  threading.Thread.start=original_start
  os.read=original_read
- state={'fault_injected':injected,'owned_children':len(owned),'actual_worker_read_entered':entered.is_set()}
+ state={'fault_injected':injected,'owned_children':len(owned),'actual_worker_read_entered':entered.is_set(),'main_exceptions':observed_exceptions}
  if owned:
   child=owned[0]
   state.update(child_reaped_before_fixture_cleanup=child.poll() is not None,stdin_closed_before_fixture_cleanup=child.stdin.closed,stdout_closed_before_fixture_cleanup=child.stdout.closed)
@@ -417,8 +425,12 @@ sys.exit(status)
                                     stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         # Keep caller input open until failure cleanup and observation complete.
         self.proxy.wait(timeout=10)
-        self.finish(expected=130 if kind=='interrupt' else 1)
         state=json.loads(report.read_text())
+        try:
+            self.finish(expected=130 if kind=='interrupt' else 1)
+        except AssertionError as error:
+            self.fail(str(error)+'; fixture state: '+json.dumps(state))
+        print('Worker-start observation: '+json.dumps(state),file=sys.stderr)
         self.assertTrue(state['fault_injected'],'Worker-start fault was not injected')
         self.assertEqual(state['owned_children'],1)
         self.assertTrue(state['child_reaped_before_fixture_cleanup'])
@@ -451,6 +463,93 @@ sys.exit(status)
 
     def test_second_worker_real_start_then_interrupt_preserves_owned_pipe(self):
         self.check_worker_start_cleanup(2,'interrupt',after_start=True)
+
+    def check_native_launch_cleanup(self, inject_sigint=False):
+        wrapper=self.root/'native-launch-fault.py'
+        ready=self.root/'owned-native-ready'
+        report=self.root/'launch-ownership.json'
+        script=r"""import json,os,runpy,signal,subprocess,sys,time
+from pathlib import Path
+original_popen=subprocess.Popen
+previous_sigint=signal.getsignal(signal.SIGINT)
+owned=[]
+injected=False
+observed_exceptions=[]
+previous_trace=sys.gettrace()
+def observe(frame,event,arg):
+ if event=='exception' and frame.f_code.co_filename==proxy and frame.f_code.co_name=='main':
+  observed_exceptions.append(type(arg[1]).__name__)
+ return observe
+def spawn(*args,**kwargs):
+ global injected
+ if not INJECT_SIGINT:
+  injected=True
+  raise FileNotFoundError('injected native launch failure')
+ child=original_popen(*args,**kwargs)
+ owned.append(child)
+ end=time.monotonic()+8
+ while not Path(READY).exists():
+  if time.monotonic()>end: raise RuntimeError('Native signal fixture not ready')
+  time.sleep(.01)
+ injected=True
+ # A real signal arrives before the proxy's Popen return is stored locally.
+ os.kill(os.getpid(),signal.SIGINT)
+ return child
+subprocess.Popen=spawn
+status=0
+try:
+ proxy=sys.argv[1]
+ sys.argv=sys.argv[1:]
+ sys.settrace(observe)
+ runpy.run_path(proxy,run_name='__main__')
+except SystemExit as error:
+ status=error.code
+finally:
+ sys.settrace(previous_trace)
+ subprocess.Popen=original_popen
+ state={'injected':injected,'owned_children':len(owned),'main_exception_types':observed_exceptions,'original_SIGINT_handler_restored':signal.getsignal(signal.SIGINT) is previous_sigint}
+ if owned:
+  child=owned[0]
+  state.update(child_reaped_before_fixture_cleanup=child.poll() is not None,stdin_closed_before_fixture_cleanup=child.stdin.closed,stdout_closed_before_fixture_cleanup=child.stdout.closed)
+  if child.poll() is None:
+   child.terminate()
+   try: child.wait(timeout=1)
+   except subprocess.TimeoutExpired: child.kill();child.wait(timeout=3)
+  child.stdin.close();child.stdout.close()
+ Path(REPORT).write_text(json.dumps(state))
+sys.exit(status)
+"""
+        settings=('INJECT_SIGINT='+repr(inject_sigint)+'\nREADY='+repr(str(ready))+
+                  '\nREPORT='+repr(str(report))+'\n')
+        wrapper.write_text(settings+script,encoding='utf-8')
+        child=('import signal,sys\nfrom pathlib import Path\n'
+               'signal.signal(signal.SIGINT,signal.SIG_IGN)\n'
+               f'Path({str(ready)!r}).write_text("ready")\n'
+               'sys.stdin.buffer.read()\n')
+        self.proxy=subprocess.Popen([sys.executable,'-O','-B',str(wrapper),
+                                     str(OPTIONS.proxy),sys.executable,str(self.trace),
+                                     '-u','-c',child],stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        _,errors=self.finish(expected=130 if inject_sigint else 1)
+        state=json.loads(report.read_text())
+        self.assertTrue(state['injected'])
+        self.assertTrue(state['original_SIGINT_handler_restored'])
+        self.assertEqual(state['owned_children'],1 if inject_sigint else 0)
+        if inject_sigint:
+            self.assertTrue(state['child_reaped_before_fixture_cleanup'],
+                            'SIGINT before Popen return left the native child alive')
+            self.assertTrue(state['stdin_closed_before_fixture_cleanup'])
+            self.assertTrue(state['stdout_closed_before_fixture_cleanup'])
+        else:
+            self.assertIn('FileNotFoundError',state['main_exception_types'])
+            self.assertNotIn('AttributeError',state['main_exception_types'])
+
+    def test_native_launch_error_preserves_original_failure_without_child(self):
+        self.check_native_launch_cleanup()
+
+    @unittest.skipIf(os.name == 'nt','POSIX real SIGINT delivery before Popen return')
+    def test_SIGINT_before_Popen_return_reaps_native_child(self):
+        self.check_native_launch_cleanup(inject_sigint=True)
 
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')

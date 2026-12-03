@@ -2,6 +2,7 @@
 import json
 import os
 import queue
+import signal
 import stat
 import subprocess
 import sys
@@ -74,9 +75,28 @@ def main(argv):
     ownership_lock = threading.Lock()
     startup_allowed = True
     pipe_owners = {'stdin': False, 'stdout': False}
-    process = subprocess.Popen([binary, *child_args], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, bufsize=0)
+    process = None
+    interrupt_pending = False
+    previous_sigint = signal.getsignal(signal.SIGINT)
+    defer_default_interrupt = previous_sigint is signal.default_int_handler
+
+    def defer_sigint(signum, frame):
+        nonlocal interrupt_pending
+        interrupt_pending = True
+
     try:
+        # Preserve ignored/custom SIGINT handlers. For the CLI default, defer
+        # Ctrl+C until Popen has returned and its owned child is bound locally.
+        if defer_default_interrupt:
+            signal.signal(signal.SIGINT, defer_sigint)
+        try:
+            process = subprocess.Popen([binary, *child_args], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, bufsize=0)
+        finally:
+            if defer_default_interrupt:
+                signal.signal(signal.SIGINT, previous_sigint)
+        if interrupt_pending:
+            raise KeyboardInterrupt('Interrupted during native child launch')
         log_lock = threading.Lock()
         fatal = threading.Event()
         response_done = threading.Event()
@@ -255,14 +275,15 @@ def main(argv):
             # A late-starting worker must not touch a pipe cleanup owns.
             startup_allowed = False
             unowned = [name for name, claimed in pipe_owners.items() if not claimed]
-        try:
-            stop_child(process)
-        finally:
-            for name in unowned:
-                try:
-                    getattr(process, name).close()
-                except OSError:
-                    pass
+        if process is not None:
+            try:
+                stop_child(process)
+            finally:
+                for name in unowned:
+                    try:
+                        getattr(process, name).close()
+                    except OSError:
+                        pass
         # Active I/O workers retain their descriptors until worker/process
         # teardown, avoiding reuse races with an in-flight raw syscall.
 
