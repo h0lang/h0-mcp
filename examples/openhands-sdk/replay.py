@@ -196,6 +196,15 @@ def commit_cancellation_decision(observer, terminal_shutdown):
 
 
 def publish_proof(output, proof, observer, terminal_shutdown):
+    try:
+        return _publish_proof(output, proof, observer, terminal_shutdown)
+    except Exception:
+        if observer["pending"]:
+            raise KeyboardInterrupt
+        raise
+
+
+def _publish_proof(output, proof, observer, terminal_shutdown):
     provisional = dict(proof, passed=False, completed=False, finalization_complete=False)
     with (output / "proof.json").open("xb") as evidence:
         evidence.write((json.dumps(provisional, indent=2) + "\n").encode("utf-8"))

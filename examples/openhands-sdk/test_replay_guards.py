@@ -246,6 +246,7 @@ class PublicationFailureTests(unittest.TestCase):
             output = Path(folder)
             target, replacement = {
                 "fsync": ("fsync", fail_candidate_sync),
+                "initial_fsync": ("fsync", lambda *args: (_ for _ in ()).throw(OSError("unit-only initial fsync failure"))),
                 "replace": ("replace", lambda *args: (_ for _ in ()).throw(OSError("unit-only replace failure"))),
                 "write": ("write", lambda *args: 0),
             }[kind]
@@ -281,6 +282,12 @@ class PublicationFailureTests(unittest.TestCase):
 
     def test_cancel_then_replace_failure_preserves_keyboard_interrupt(self):
         self.check_failure("replace", cancelled=True)
+
+    def test_initial_sync_failure_without_cancel_is_ordinary_failure(self):
+        self.check_failure("initial_fsync")
+
+    def test_cancel_then_initial_sync_failure_preserves_keyboard_interrupt(self):
+        self.check_failure("initial_fsync", cancelled=True)
 
 
 if __name__ == "__main__":
