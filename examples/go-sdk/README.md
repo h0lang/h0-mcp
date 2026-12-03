@@ -32,6 +32,6 @@ The launcher disables Go workspace selection, clears inherited Go build flags an
 
 ## Files and provenance
 
-The replay source includes `main.go`, platform-specific staging helpers, Windows regression tests, `go.mod`, `go.sum` and `replay.ps1`. The public script builds a fresh trial and writes its JSON result. A released replay archive also records its tested source hashes, results, verification scope and checksums; source and evidence must be considered at the archive's stated revision.
+The replay source includes `main.go`, platform-specific staging helpers, Windows regression tests, `go.mod`, `go.sum` and `replay.ps1`. The public script builds a fresh trial and exclusively creates its JSON result. It writes and validates the same held stream, then emits those verified bytes in exactly one framed log report with source hashes and a result checksum before releasing its handles. CI validates that frame against the checked-out revision, source files and independently recomputed references. It publishes log evidence rather than reopening a result pathname for an Actions artifact. The retained local JSON is a convenience copy; it has no replacement protection after the script returns. A released replay archive also records its tested source hashes, results, verification scope and checksums; source and evidence must be considered at the archive's stated revision.
 
 The source is distributed under Apache License 2.0; see `LICENSE`. H0 and this replay were prepared with AI assistance and maintainer authorization.

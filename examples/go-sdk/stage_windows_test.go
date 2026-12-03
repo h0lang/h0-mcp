@@ -214,7 +214,7 @@ func main(){
 	if err := os.WriteFile(probeSource, []byte(probeCode), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command(realGo, "build", "-mod=readonly", "-o", probeExe, probeSource).CombinedOutput(); err != nil {
+	if output, err := exec.Command(realGo, "build", "-mod=readonly", "-trimpath", "-o", probeExe, probeSource).CombinedOutput(); err != nil {
 		t.Fatalf("compile owned cache probe: %s %v", output, err)
 	}
 	for _, child := range []string{"module-cache", "build-cache", "gopath"} {
@@ -403,5 +403,54 @@ func TestStagingIgnoresRetargetedTempAncestor(t *testing.T) {
 	}
 	if len(result.Comparisons) != 2 || result.PingChecks != 1 || result.Sessions[0]["native_exit_code"] != 0 {
 		t.Fatal("retargeted TEMP changed protected session")
+	}
+}
+
+func TestReportUsesExclusiveVerifiedStream(t *testing.T) {
+	directory := t.TempDir()
+	script := `
+$ErrorActionPreference = 'Stop'
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $env:H0_REPORT_SOURCE 'replay.ps1'), [ref]$null, [ref]$null)
+$function = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Write-ProtectedReplayReport' }, $true)
+if ($null -eq $function) { throw 'Report function missing' }
+Invoke-Expression $function.Extent.Text
+$report = Join-Path $env:H0_REPORT_TEST 'report.json'
+$target = Join-Path $env:H0_REPORT_TEST 'owned-target.json'
+[IO.File]::WriteAllText($target, 'preserve owned target')
+New-Item -ItemType HardLink -Path $report -Target $target | Out-Null
+# Reproduce the previous pathname writer following an existing hard link.
+Set-Content -LiteralPath $report -Value 'old writer redirected' -NoNewline
+if ([IO.File]::ReadAllText($target) -ne 'old writer redirected') { throw 'Old negative control did not redirect' }
+[IO.File]::WriteAllText($target, 'preserve owned target')
+$rejected = $false
+try { Write-ProtectedReplayReport $report { throw 'Existing report producer ran' } local @{} } catch { $rejected = $true }
+if (-not $rejected -or [IO.File]::ReadAllText($target) -ne 'preserve owned target') { throw 'Existing linked report was modified' }
+Remove-Item -LiteralPath $report
+$blocked = 0
+$output = @(Write-ProtectedReplayReport $report {
+    foreach ($action in @(
+        { [IO.File]::WriteAllText($report, 'replacement') },
+        { [IO.File]::Delete($report) },
+        { [IO.File]::Move($report, $report + '.moved') }
+    )) { try { & $action } catch { $script:blocked++ } }
+    if ($script:blocked -ne 3) { throw 'Concurrent report substitution was possible' }
+    @{ passed = $true; comparisons = @(1..24); ping_checks = 12; sessions = @(@{native_exited=$true;native_exit_code=0},@{native_exited=$true;native_exit_code=0}) } | ConvertTo-Json -Compress -Depth 4
+} local @{})
+if ($output.Count -ne 3 -or $output[0] -ne 'H0_GO_REPLAY_REPORT_BEGIN' -or $output[2] -ne 'H0_GO_REPLAY_REPORT_END') { throw 'Unexpected frame' }
+$frame = $output[1] | ConvertFrom-Json
+$bytes = [Convert]::FromBase64String($frame.result_utf8_base64)
+if ([Text.Encoding]::UTF8.GetString($bytes) -ne [IO.File]::ReadAllText($report)) { throw 'Published bytes differ from protected report' }
+if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() -ne $frame.result_sha256) { throw 'Frame checksum mismatch' }
+# The retained convenience file is deliberately no longer protected after return.
+[IO.File]::Move($report, $report + '.after')
+`
+	command := exec.Command("pwsh", "-NoProfile", "-Command", script)
+	source, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command.Env = append(os.Environ(), "H0_REPORT_SOURCE="+source, "H0_REPORT_TEST="+directory)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("report regression: %v\n%s", err, output)
 	}
 }

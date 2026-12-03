@@ -1,10 +1,45 @@
 #requires -Version 7.4
 param(
     [Parameter(Mandatory = $true)][string]$Binary,
-    [string]$CacheRoot = 'D:\h0-go-sdk-replay-cache'
+    [string]$CacheRoot = 'D:\h0-go-sdk-replay-cache',
+    [ValidatePattern('^(local|[0-9a-f]{40})$')][string]$SourceRevision = 'local'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+function Write-ProtectedReplayReport([string]$Path, [scriptblock]$Produce, [string]$Revision, [hashtable]$SourceHashes) {
+    # CreateNew refuses existing files, hard links and reparse points. The caller
+    # holds every containing directory; the stream denies write/delete sharing.
+    $stream = [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try {
+        $json = (& $Produce) -join "`n"
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+        $stream.Position = 0
+        $verified = [byte[]]::new($stream.Length)
+        $offset = 0
+        while ($offset -lt $verified.Length) {
+            $read = $stream.Read($verified, $offset, $verified.Length - $offset)
+            if ($read -eq 0) { throw 'Report read ended early' }
+            $offset += $read
+        }
+        $result = [Text.Encoding]::UTF8.GetString($verified) | ConvertFrom-Json
+        if (-not $result.passed -or @($result.comparisons).Count -ne 24 -or $result.ping_checks -ne 12 -or @($result.sessions).Count -ne 2) { throw 'Replay result counts mismatch' }
+        foreach ($session in $result.sessions) {
+            if (-not $session.native_exited -or $session.native_exit_code -ne 0) { throw 'Native child exit was not verified' }
+        }
+        $frame = [ordered]@{
+            schema = 'h0-go-sdk-replay-v1'; source_revision = $Revision
+            source_sha256 = $SourceHashes
+            result_sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($verified)).ToLowerInvariant()
+            result_utf8_base64 = [Convert]::ToBase64String($verified)
+        }
+        # Publish the exact verified bytes before any report/path handle closes.
+        Write-Output 'H0_GO_REPLAY_REPORT_BEGIN'
+        Write-Output ($frame | ConvertTo-Json -Compress -Depth 5)
+        Write-Output 'H0_GO_REPLAY_REPORT_END'
+    } finally { $stream.Dispose() }
+}
 function Resolve-DestinationOnD([string]$Path, [int]$Depth = 0) {
     if ($Depth -gt 40) { throw 'CacheRoot link depth exceeded' }
     $full = [IO.Path]::GetFullPath($Path)
@@ -152,20 +187,21 @@ $locationPushed = $true
     & $go mod verify
     if ($LASTEXITCODE -ne 0) { throw 'Dependency verification failed' }
     $env:H0_TEST_BINARY = $binaryPath
-    & $go test -count=1 -v .
+    & $go test -trimpath -count=1 -v .
     if ($LASTEXITCODE -ne 0) { throw 'Windows executable protection regressions failed' }
     $executable = Join-Path $work 'trial.exe'
     & $go build -mod=readonly -trimpath -o $executable .
     if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
     $executable = Open-AnchoredPath $executable $false
     $resultFile = Join-Path $work 'trial-result.json'
-    & $executable $binaryPath | Set-Content -LiteralPath $resultFile -Encoding utf8
-    if ($LASTEXITCODE -ne 0) { throw 'Native replay failed' }
-    $result = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
-    if (-not $result.passed -or @($result.comparisons).Count -ne 24 -or $result.ping_checks -ne 12 -or @($result.sessions).Count -ne 2) { throw 'Replay result counts mismatch' }
-    foreach ($session in $result.sessions) {
-        if (-not $session.native_exited -or $session.native_exit_code -ne 0) { throw 'Native child exit was not verified' }
+    $sourceHashes = @{}
+    foreach ($name in @('main.go', 'stage_windows.go', 'stage_other.go', 'stage_windows_test.go', 'go.mod', 'go.sum', 'replay.ps1', 'README.md')) {
+        $sourceHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
+    Write-ProtectedReplayReport $resultFile {
+        & $executable $binaryPath
+        if ($LASTEXITCODE -ne 0) { throw 'Native replay failed' }
+    } $SourceRevision $sourceHashes
     Write-Output "Replay passed: 24 reference comparisons, 12 pings, 2 native sessions. Result: $resultFile"
 } finally {
     try {
