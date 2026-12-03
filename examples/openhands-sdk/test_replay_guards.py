@@ -194,11 +194,14 @@ class RuntimeStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
             with patch.object(replay, "_run_replay", unit_only_execution), \
                  patch.object(replay, "write_progress", failed_print):
-                with self.assertRaises(KeyboardInterrupt if cancelled else BrokenPipeError) as caught:
+                with self.assertRaises(KeyboardInterrupt if cancelled else replay.ReplayError) as caught:
                     replay.run_replay(None, Path(folder), Path("unused.exe"), "unit", 0, False)
             if not cancelled:
-                self.assertIs(caught.exception, failure)
-            self.assertFalse((Path(folder) / "proof.json").exists())
+                self.assertEqual(str(caught.exception), "Progress output failed")
+            proof = json.loads((Path(folder) / "proof.json").read_text(encoding="utf-8"))
+            self.assertFalse(proof["passed"])
+            self.assertFalse(proof["completed"])
+            self.assertEqual(proof["error"]["type"], "KeyboardInterrupt" if cancelled else "ReplayError")
             self.assertEqual(dict(os.environ), original_environment)
             self.assertEqual(logging.root.manager.disable, original_logging)
             self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
@@ -356,7 +359,10 @@ sys.exit(replay.cli())
                     child.stdin = None
                     _, stderr = child.communicate(timeout=20)
                     self.assertEqual(child.returncode, expected, stderr)
-                    self.assertFalse((Path(folder) / "proof.json").exists())
+                    proof = json.loads((Path(folder) / "proof.json").read_text(encoding="utf-8"))
+                    self.assertFalse(proof["passed"])
+                    self.assertFalse(proof["completed"])
+                    self.assertEqual(proof["error"]["type"], "KeyboardInterrupt" if cancelled else "ReplayError")
                 finally:
                     if child.poll() is None:
                         child.kill()

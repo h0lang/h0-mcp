@@ -328,7 +328,14 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                     args, output, native, verified_digest, verified_size,
                     blocked, children, observer)
             if not interrupted and not observer["pending"] and failure is None:
-                write_progress("Checks complete; publishing proof.json")
+                try:
+                    write_progress("Checks complete; publishing proof.json")
+                except Exception as output_error:
+                    failure = ReplayError("Progress output failed")
+                    proof["passed"] = False
+                    proof["completed"] = False
+                    proof["error"] = {"type": "ReplayError", "message": str(failure)}
+                    proof["progress_output_error_type"] = type(output_error).__name__
             interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
             if interrupted:
                 raise KeyboardInterrupt
