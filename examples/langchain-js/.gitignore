@@ -1,0 +1,7 @@
+node_modules/
+results.json
+tmp/
+cache/
+config/
+local/
+.regression-work/
