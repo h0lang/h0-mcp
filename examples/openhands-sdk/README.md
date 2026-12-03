@@ -2,7 +2,7 @@
 
 This example connects the published OpenHands SDK 1.66.0 to the official h0-mcp v0.1.1 Windows x64 executable. It uses OpenHands `create_mcp_tools`, `MCPToolDefinition.action_from_arguments` and `MCPToolExecutor` through the normal SDK tool invocation path. It does not implement another MCP transport.
 
-The SDK discovers four tools. The replay exercises `h0_base64` and `h0_sha256` against fixed empty-string, `abc` and `H0!` references. Three independent connections produce 18 checked calls. A separate negative run deliberately expects an incorrect Base64 value and must exit 1. Both runs wait for their observed native child processes to be reaped.
+The SDK discovers four tools. The replay exercises `h0_base64` and `h0_sha256` against fixed empty-string, `abc` and `H0!` references. Three independent connections produce 18 checked calls. A separate negative run first validates the canonical empty-input Base64 result, then deliberately expects an incorrect value and must exit 1. An unexpected native payload produces the distinct `Native reference mismatch` failure. Both runs wait for their observed native child processes to be reaped.
 
 This is a deterministic tool-bridge test. It creates no Agent, Conversation or model, requires no model API key, and makes no model API calls. It does not establish model tool selection, autonomous agent behavior, performance superiority or upstream endorsement. The two other tools are discovered and their schemas adapted; this example does not execute them.
 
@@ -54,6 +54,11 @@ if (-not $positive.passed -or $positive.calls.Count -ne 18 -or `
     -not $positive.cleanup.all_observed_children_reaped) { throw 'Positive proof differs' }
 if ($negative.passed -or $negative.calls.Count -ne 1 -or `
     $negative.error.message -ne 'Intentional reference mismatch' -or `
+    -not $negative.calls[0].canonical_matched -or `
+    $negative.calls[0].canonical_expected -ne '' -or `
+    $negative.calls[0].actual -ne $negative.calls[0].canonical_expected -or `
+    $negative.calls[0].expected -ne 'INTENTIONAL_WRONG_REFERENCE' -or `
+    $negative.calls[0].matched -or `
     -not $negative.cleanup.all_observed_children_reaped) { throw 'Negative proof differs' }
 ```
 

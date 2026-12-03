@@ -21,6 +21,12 @@ def require(ok, message):
         raise ReplayError(message)
 
 
+def verify_reference(actual, canonical, expected, negative):
+    require(actual == canonical, "Native reference mismatch")
+    require(actual == expected, "Intentional reference mismatch" if negative
+            else "Native reference mismatch")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="replay.py", description=__doc__)
     parser.add_argument("--server", required=True, type=Path)
@@ -103,9 +109,8 @@ def main():
                 proof["discoveries"].append({"cycle": cycle, "tools": sorted(tools),
                     "schemas": {name: tool.to_openai_tool() for name, tool in tools.items()}})
                 for value, b64, digest in vectors[:1] if args.negative else vectors:
-                    for name, expected in [("h0_base64", b64), ("h0_sha256", digest)]:
-                        if args.negative:
-                            expected = "INTENTIONAL_WRONG_REFERENCE"
+                    for name, canonical in [("h0_base64", b64), ("h0_sha256", digest)]:
+                        expected = "INTENTIONAL_WRONG_REFERENCE" if args.negative else canonical
                         action = tools[name].action_from_arguments({"input": value})
                         observation = tools[name](action)
                         require(not observation.is_error, "SDK returned a tool error")
@@ -115,9 +120,9 @@ def main():
                         actual = texts[1]
                         proof["calls"].append({"cycle": cycle, "name": name, "input": value,
                             "actual": actual, "expected": expected, "matched": actual == expected,
+                            "canonical_expected": canonical, "canonical_matched": actual == canonical,
                             "observation": observation.model_dump(mode="json")})
-                        require(actual == expected, "Intentional reference mismatch" if args.negative
-                                else "Native reference mismatch")
+                        verify_reference(actual, canonical, expected, args.negative)
     except Exception as error:
         failure = error
         proof["error"] = {"type": type(error).__name__,
