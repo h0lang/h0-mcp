@@ -1,3 +1,4 @@
+import { requireConvertedSuccess } from './converted-result.mjs';
 import { createMCPClient } from '@ai-sdk/mcp';
 import { StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
 import { createHash } from 'node:crypto';
@@ -53,7 +54,7 @@ for (const discovery of [true, false]) {
         for (const name of ['h0_base64', 'h0_sha256']) {
           const expected = name === 'h0_base64' ? data.toString('base64') : createHash('sha256').update(data).digest('hex');
           const actual = await tools[name].execute({ input }, { messages: [], toolCallId: `h0-${discovery}-${number}-${session.comparisons.length}`, abortSignal: AbortSignal.timeout(15000) });
-          requireValue(actual?.isError !== true && JSON.stringify(actual?.content) === JSON.stringify([{ type: 'text', text: expected }]), 'Converted tool returned an incorrect result');
+          requireConvertedSuccess(actual, expected);
           session.comparisons.push({ tool: name, input, input_utf8_bytes: data.length, expected, actual });
         }
       }

@@ -8,7 +8,7 @@ The default discovery mode first sends `server/discover`, receives the native se
 
 ## Run on Windows x64
 
-Use Node.js 22 or later, npm, and Python 3.10 or later for the optional independent verifier. Extract these files to a writable project folder. Download `h0-mcp-windows-x64.exe` from the [v0.1.1 release](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.1) into that folder. The replay checks the 49,152-byte image against SHA-256 `444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1` before connecting.
+Use Node.js 22 or later, npm, and Python 3.10 or later for independent verification and regression checks. Extract these files to a writable project folder. Download `h0-mcp-windows-x64.exe` from the [v0.1.1 release](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.1) into that folder. The replay checks the 49,152-byte image against SHA-256 `444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1` before connecting.
 
 Open PowerShell in the example folder. These settings keep npm and runtime working files local to the chosen folder:
 
@@ -30,11 +30,15 @@ node .\replay.mjs .\h0-mcp-windows-x64.exe .\results.json
 if ($LASTEXITCODE -ne 0) { throw 'SDK replay failed' }
 python -B .\verify.py .\results.json
 if ($LASTEXITCODE -ne 0) { throw 'Independent verification failed' }
+python -O -B .\test_verify.py .\results.json
+if ($LASTEXITCODE -ne 0) { throw 'Verifier regressions failed' }
+node .\test_replay.mjs .\results.json
+if ($LASTEXITCODE -ne 0) { throw 'Converted-result regressions failed' }
 ```
 
 The result path must be new. The replay writes UTF-8 JSON directly and uses exclusive file creation. Keep the executable and example files unchanged during execution. The small transport wrapper observes the documented SDK transport interface; SDK packages and native wire messages are not rewritten. The result records sent requests, received responses and converted tool results. SDK schema conversion supplies `isError: false` when the native response omits that optional field.
 
-The standard-library Python verifier checks every expected input, recomputes Base64/SHA-256 independently of the server, verifies request/notification/response envelopes and ordering in the original handshake/call traffic, and compares converted results with the wire result plus the SDK's default error flag. It rejects missing sessions, matching-but-wrong expected/actual values, altered negotiation and the wrong native release. It also works with `python -O -B`. Run `python -B test_verify.py results.json` to check the real baseline and five mutations independently in all four sessions (20 negative cases): reordered negotiation, an initialized notification with an ID and invented reply, a missing request ID, a response with a method, and a response with both result and error. These regressions retain their inputs under `.verify-regression-work` beside the script.
+The replay itself requires converted isError to be exactly boolean false before recording any comparison. Its shared boundary helper is exercised with captured real SDK results rather than a mocked SDK. The standard-library Python verifier checks every expected input, recomputes Base64/SHA-256 independently of the server, verifies request/notification/response envelopes and ordering in the original handshake/call traffic, and compares converted results with the wire result plus the SDK's default error flag. It rejects missing sessions, matching-but-wrong expected/actual values, altered negotiation and the wrong native release. It pins initialize request protocolVersion 2025-11-25, empty capabilities and clientInfo ai-sdk-mcp-client 1.0.0. Discovery metadata is pinned to observed protocolVersion 2026-07-28, empty client capabilities and the same identity. It requires the complete observed legacy initialize result, including tools capability and server identity, plus the exact method-not-found fallback. These are checks of this pinned replay, not general protocol conformance. It also works with `python -O -B`. Run `python -B test_verify.py results.json` to check the real baseline and five mutations independently in all four sessions (20 negative cases): reordered negotiation, an initialized notification with an ID and invented reply, a missing request ID, a response with a method, and a response with both result and error. Another 70 negative cases mutate initialize parameters, discovery metadata, fallback details and matching wire/stored initialize responses. Run `node test_replay.mjs results.json` for 48 real converted-result fixtures, 192 old-predicate invalid-flag acceptances, 240 strict-flag rejections and 48 altered-content rejections without starting the SDK or native server. The Python regressions retain their inputs under `.verify-regression-work` beside the script.
 
 ## Scope
 

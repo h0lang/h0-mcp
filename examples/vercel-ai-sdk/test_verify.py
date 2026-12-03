@@ -12,8 +12,10 @@ original=json.loads(baseline.read_text(encoding='utf-8'))
 work=Path(__file__).resolve().parent/'.verify-regression-work'/uuid.uuid4().hex
 work.mkdir(parents=True,exist_ok=False)
 
-def reject(name,mutate,error_message,whole_session=False):
+def reject(name,mutate,error_message,whole_session=False,discovery_only=False):
+    rejected=0
     for index in range(len(original['sessions'])):
+        if discovery_only and not original['sessions'][index]['protocol_version_discovery']:continue
         changed=copy.deepcopy(original)
         session=changed['sessions'][index]
         mutate(session if whole_session else session['traffic'])
@@ -23,8 +25,10 @@ def reject(name,mutate,error_message,whole_session=False):
             verify(negative)
         except ValueError as error:
             if str(error)!=error_message:raise
+            rejected+=1
         else:
             raise ValueError('Verifier accepted '+name+' in session '+str(index))
+    return rejected
 
 def reorder(traffic):
     traffic[1],traffic[2]=traffic[2],traffic[1]
@@ -61,4 +65,59 @@ def invalid_flag(session,value,wire):
 for index,value in enumerate([True,'false',0,None]):
     for wire in [True,False]:
         reject('invalid-error-flag-'+str(index)+'-'+str(wire),lambda s:invalid_flag(s,value,wire),'Native result mismatch' if wire else 'Converted result differs from wire/default error flag',whole_session=True)
-print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32}))
+def request(session,method):
+    return next(row['message'] for row in session['traffic'] if row['direction']=='sent' and row['message']['method']==method)
+
+def initialize_mutation(session,kind):
+    message=request(session,'initialize')
+    if kind=='missing-params':message.pop('params')
+    elif kind=='missing-protocol':message['params'].pop('protocolVersion')
+    elif kind=='wrong-protocol':message['params']['protocolVersion']='owned wrong protocol'
+    elif kind=='missing-capabilities':message['params'].pop('capabilities')
+    elif kind=='wrong-capabilities':message['params']['capabilities']={'owned':True}
+    elif kind=='missing-client':message['params'].pop('clientInfo')
+    elif kind=='wrong-client-name':message['params']['clientInfo']['name']='owned wrong client'
+    elif kind=='wrong-client-version':message['params']['clientInfo']['version']='owned wrong version'
+
+pinned_cases=0
+for kind in ['missing-params','missing-protocol','wrong-protocol','missing-capabilities','wrong-capabilities','missing-client','wrong-client-name','wrong-client-version']:
+    pinned_cases+=reject('initialize-'+kind,lambda session:initialize_mutation(session,kind),'Pinned initialize request parameters mismatch',whole_session=True)
+
+def initialize_response_mutation(session,kind):
+    init=request(session,'initialize')
+    result=next(row['message']['result'] for row in session['traffic'] if row['direction']=='received' and row['message']['id']==init['id'])
+    if kind=='missing-capabilities':result.pop('capabilities')
+    elif kind=='wrong-capabilities':result['capabilities']={'tools':{'listChanged':True}}
+    elif kind=='wrong-server-name':result['serverInfo']['name']='owned wrong server'
+    elif kind=='wrong-server-version':result['serverInfo']['version']='owned wrong version'
+    session['initialize_result']=copy.deepcopy(result)
+
+for kind in ['missing-capabilities','wrong-capabilities','wrong-server-name','wrong-server-version']:
+    pinned_cases+=reject('initialize-response-'+kind,lambda session:initialize_response_mutation(session,kind),'Pinned initialize response mismatch',whole_session=True)
+
+def discovery_mutation(session,kind):
+    message=request(session,'server/discover')
+    if kind=='missing-params':message.pop('params')
+    elif kind=='missing-meta':message['params'].pop('_meta')
+    else:
+        meta=message['params']['_meta'];prefix='io.modelcontextprotocol/'
+        if kind=='missing-protocol':meta.pop(prefix+'protocolVersion')
+        elif kind=='wrong-protocol':meta[prefix+'protocolVersion']='owned wrong discovery'
+        elif kind=='missing-capabilities':meta.pop(prefix+'clientCapabilities')
+        elif kind=='wrong-capabilities':meta[prefix+'clientCapabilities']={'owned':True}
+        elif kind=='missing-client':meta.pop(prefix+'clientInfo')
+        elif kind=='wrong-client':meta[prefix+'clientInfo']['name']='owned wrong client'
+
+for kind in ['missing-params','missing-meta','missing-protocol','wrong-protocol','missing-capabilities','wrong-capabilities','missing-client','wrong-client']:
+    pinned_cases+=reject('discovery-'+kind,lambda session:discovery_mutation(session,kind),'Pinned discovery request metadata mismatch',whole_session=True,discovery_only=True)
+
+def discovery_response_mutation(session,kind):
+    message=request(session,'server/discover')
+    error=next(row['message']['error'] for row in session['traffic'] if row['direction']=='received' and row['message']['id']==message['id'])
+    if kind=='wrong-message':error['message']='owned wrong fallback'
+    elif kind=='extra-field':error['owned']=True
+    elif kind=='float-code':error['code']=-32601.0
+
+for kind in ['wrong-message','extra-field','float-code']:
+    pinned_cases+=reject('discovery-response-'+kind,lambda session:discovery_response_mutation(session,kind),'Pinned discovery fallback response mismatch',whole_session=True,discovery_only=True)
+print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases}))

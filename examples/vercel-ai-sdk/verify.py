@@ -3,13 +3,18 @@ import base64,hashlib,json,sys
 from pathlib import Path
 CASES=['','H0 native','line1\nline2\r\tend','한글 😀 "quoted" \\ path','zero\0byte','H0'*2048]
 TOOLS=['h0_base64','h0_cabi_layout','h0_merkle_root','h0_sha256']
+CLIENT_INFO={'name':'ai-sdk-mcp-client','version':'1.0.0'}
+INITIALIZE_PARAMS={'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':CLIENT_INFO}
+DISCOVERY_PARAMS={'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{},'io.modelcontextprotocol/clientInfo':CLIENT_INFO}}
+INITIALIZE_RESULT={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'h0-mcp','version':'1.0.0'}}
 def require(ok,message):
     if not ok:raise ValueError(message)
 def verify(path):
     report=json.loads(Path(path).read_text(encoding='utf-8'))
     require(report['passed'] is True and report['sdk']=='2.0.109','Wrong result or SDK')
-    require(report['platform']=='win32' and report['architecture']=='x64' and report['model_calls']==0,'Wrong execution scope')
-    require(report['native_bytes']==49152 and report['native_sha256']=='444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1','Wrong native release')
+    require(report['platform']=='win32' and report['architecture']=='x64' and type(report['model_calls']) is int and report['model_calls']==0,'Wrong execution scope')
+    require(type(report['native_bytes']) is int and report['native_bytes']==49152 and report['native_sha256']=='444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1','Wrong native release')
+    require(all(type(s['protocol_version_discovery']) is bool and type(s['number']) is int for s in report['sessions']),'Invalid SDK session metadata types')
     require([(s['protocol_version_discovery'],s['number']) for s in report['sessions']]==[(True,1),(True,2),(False,1),(False,2)],'Incomplete SDK session inventory')
     count=0
     for session in report['sessions']:
@@ -38,10 +43,13 @@ def verify(path):
                 ordered.append({'direction':'received','message':replies[message['id']]})
         require(session['traffic']==ordered,'Handshake/call response ordering mismatch')
         if prefix:
-            require(replies[sent[0]['id']]['error']['code']==-32601,'Legacy fallback not exercised')
+            require(sent[0].get('params')==DISCOVERY_PARAMS,'Pinned discovery request metadata mismatch')
+            error=replies[sent[0]['id']].get('error')
+            require(type(error) is dict and type(error.get('code')) is int and error=={'code':-32601,'message':'Method not found'},'Pinned discovery fallback response mismatch')
         initialize=next(m for m in sent if m['method']=='initialize')
-        initialization=replies[initialize['id']]['result']
-        require(initialization==session['initialize_result'] and initialization['protocolVersion']=='2024-11-05','Handshake mismatch')
+        require(initialize.get('params')==INITIALIZE_PARAMS,'Pinned initialize request parameters mismatch')
+        initialization=replies[initialize['id']].get('result')
+        require(initialization==INITIALIZE_RESULT and session['initialize_result']==INITIALIZE_RESULT,'Pinned initialize response mismatch')
         listing=next(m for m in sent if m['method']=='tools/list')
         require(sorted(t['name'] for t in replies[listing['id']]['result']['tools'])==TOOLS,'Wire discovery mismatch')
         calls=[m for m in sent if m['method']=='tools/call']
@@ -51,13 +59,13 @@ def verify(path):
             expected=base64.b64encode(data).decode() if name=='h0_base64' else hashlib.sha256(data).hexdigest()
             row=session['comparisons'][index];wire=calls[index]
             require(wire['params']=={'name':name,'arguments':{'input':value}},'Tool input mismatch')
-            require(row['tool']==name and row['input']==value and row['input_utf8_bytes']==len(data) and row['expected']==expected,'Reference inventory mismatch')
+            require(row['tool']==name and row['input']==value and type(row['input_utf8_bytes']) is int and row['input_utf8_bytes']==len(data) and row['expected']==expected,'Reference inventory mismatch')
             result=replies[wire['id']]['result']
             require(('isError' not in result or result['isError'] is False) and result['content']==[{'type':'text','text':expected}],'Native result mismatch')
             # The SDK schema supplies the documented optional error flag as false.
             require(row['actual'].get('isError') is False and row['actual']=={**result,'isError':result.get('isError',False)},'Converted result differs from wire/default error flag')
             count+=1
-    require(count==48 and report['reference_comparisons']==48,'Incomplete count')
+    require(count==48 and type(report['reference_comparisons']) is int and report['reference_comparisons']==48,'Incomplete count')
     return count
 if __name__=='__main__':
     require(len(sys.argv)==2,'Usage: python -B verify.py RESULTS_JSON')
