@@ -33,9 +33,6 @@ if ((Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash -ine '444a2aa
 $cache = $CacheRoot
 $work = Resolve-DestinationOnD (Join-Path $cache ([guid]::NewGuid().ToString('N')))
 $temporary = Resolve-DestinationOnD (Join-Path $work 'tmp')
-foreach ($legacyChild in @('module-cache', 'build-cache', 'gopath')) {
-    $null = Resolve-DestinationOnD (Join-Path $cache $legacyChild)
-}
 $moduleCache = Resolve-DestinationOnD (Join-Path $work 'module-cache')
 $buildCache = Resolve-DestinationOnD (Join-Path $work 'build-cache')
 $goPath = Resolve-DestinationOnD (Join-Path $work 'gopath')

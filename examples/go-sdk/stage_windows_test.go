@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -191,25 +192,81 @@ func TestCacheRootJunctionOutsideDRejectedBeforeWriting(t *testing.T) {
 	}
 }
 
-func TestCacheChildJunctionsOutsideDRejectedBeforeWriting(t *testing.T) {
+func TestUnusedLegacyCachesDoNotRedirectFreshOutputs(t *testing.T) {
 	fixture := nativeFixture(t)
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeDirectory := t.TempDir()
+	probeSource := filepath.Join(probeDirectory, "probe.go")
+	probeExe := filepath.Join(probeDirectory, "go.exe")
+	probeCode := `package main
+import("encoding/json";"os")
+func main(){
+ f,e:=os.Create(os.Getenv("H0_CACHE_PROBE_REPORT"));if e!=nil{os.Exit(95)}
+ values:=map[string]string{};for _,key:=range []string{"GOMODCACHE","GOCACHE","GOPATH"}{values[key]=os.Getenv(key)}
+ if json.NewEncoder(f).Encode(values)!=nil{os.Exit(96)};if f.Close()!=nil{os.Exit(97)};os.Exit(17)
+}
+`
+	if err := os.WriteFile(probeSource, []byte(probeCode), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command(realGo, "build", "-mod=readonly", "-o", probeExe, probeSource).CombinedOutput(); err != nil {
+		t.Fatalf("compile owned cache probe: %s %v", output, err)
+	}
 	for _, child := range []string{"module-cache", "build-cache", "gopath"} {
 		t.Run(child, func(t *testing.T) {
 			cache := t.TempDir()
 			junction := filepath.Join(cache, child)
-			create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_JUNCTION -Target 'C:\Windows' | Out-Null`)
-			create.Env = append(os.Environ(), "H0_TEST_JUNCTION="+junction)
-			if output, err := create.CombinedOutput(); err != nil {
-				t.Fatalf("create owned D: child junction: %s %v", output, err)
+			if child == "build-cache" {
+				if err := os.WriteFile(junction, []byte("unused legacy file"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_JUNCTION -Target 'C:\Windows' | Out-Null`)
+				create.Env = append(os.Environ(), "H0_TEST_JUNCTION="+junction)
+				if output, err := create.CombinedOutput(); err != nil {
+					t.Fatalf("create owned D: child junction: %s %v", output, err)
+				}
 			}
+			report := filepath.Join(t.TempDir(), "probe.json")
 			command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
+			command.Env = append(os.Environ(), "PATH="+probeDirectory+string(os.PathListSeparator)+os.Getenv("PATH"), "H0_CACHE_PROBE_REPORT="+report)
 			output, err := command.CombinedOutput()
-			if err == nil || !strings.Contains(string(output), "CacheRoot target must stay on D:") {
+			if err == nil || !strings.Contains(string(output), "Go telemetry configuration failed") {
 				t.Fatalf("unexpected result: %s %v", output, err)
 			}
-			entries, err := os.ReadDir(cache)
-			if err != nil || len(entries) != 1 || entries[0].Name() != child {
-				t.Fatal("cache output created before child validation")
+			data, err := os.ReadFile(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var values map[string]string
+			if err := json.Unmarshal(data, &values); err != nil {
+				t.Fatal(err)
+			}
+			parent := ""
+			for key, name := range map[string]string{"GOMODCACHE": "module-cache", "GOCACHE": "build-cache", "GOPATH": "gopath"} {
+				relative, err := filepath.Rel(cache, values[key])
+				parts := strings.Split(relative, string(os.PathSeparator))
+				if err != nil || len(parts) != 2 || len(parts[0]) != 32 || parts[1] != name {
+					t.Fatalf("cache did not use fresh GUID: %s=%s", key, values[key])
+				}
+				if parent != "" && parts[0] != parent {
+					t.Fatal("cache roots do not share the invocation directory")
+				}
+				parent = parts[0]
+			}
+			if child == "build-cache" {
+				got, err := os.ReadFile(junction)
+				if err != nil || string(got) != "unused legacy file" {
+					t.Fatal("legacy file changed")
+				}
+			} else {
+				target, err := os.Readlink(junction)
+				if err != nil || !strings.EqualFold(filepath.Clean(target), `C:\Windows`) {
+					t.Fatal("legacy junction changed")
+				}
 			}
 		})
 	}
