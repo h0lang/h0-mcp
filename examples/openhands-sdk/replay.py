@@ -23,21 +23,24 @@ def require(ok, message):
         raise ReplayError(message)
 
 
+def check_cancelled(observer):
+    if observer["pending"] and not observer["creating"] and not observer["finalizing"]:
+        raise KeyboardInterrupt
+
+
 @contextmanager
 def native_observer(native, children):
-    import _thread
     import signal
 
     original_popen = subprocess.Popen
     original_sigint = signal.getsignal(signal.SIGINT)
-    state = {"creating": 0, "finalizing": False, "pending": False,
+    state = {"creating": 0, "active": False, "finalizing": False, "pending": False,
              "sealed": False, "deferred_sigint_count": 0}
 
     def on_sigint(signum, frame):
-        if state["creating"] or state["finalizing"]:
-            state["pending"] = True
-            state["deferred_sigint_count"] += 1
-        else:
+        state["pending"] = True
+        state["deferred_sigint_count"] += 1
+        if not (state["creating"] or state["active"] or state["finalizing"]):
             raise KeyboardInterrupt
 
     class TrackingPopen(original_popen):
@@ -53,9 +56,6 @@ def native_observer(native, children):
                     if getattr(self, "_child_created", False):
                         children.append(self)
                     state["creating"] -= 1
-                    if not state["creating"] and not state["finalizing"] and state["pending"]:
-                        state["pending"] = False
-                        _thread.interrupt_main()
 
     try:
         signal.signal(signal.SIGINT, on_sigint)
@@ -243,10 +243,13 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
         failure = None
         completed = False
         interrupted = False
+        observer["active"] = True
         try:
             for cycle in range(expected_cycles):
+                check_cancelled(observer)
                 with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
                                       transport="stdio", cwd=str(output))}, timeout=20) as client:
+                    check_cancelled(observer)
                     tools = {tool.name: tool for tool in client.tools}
                     require(set(tools) == {"h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"},
                             "Unexpected discovered tool inventory")
@@ -258,8 +261,10 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                     for value, b64, digest in vectors[:1] if args.negative else vectors:
                         for name, canonical in [("h0_base64", b64), ("h0_sha256", digest)]:
                             expected = "INTENTIONAL_WRONG_REFERENCE" if args.negative else canonical
+                            check_cancelled(observer)
                             action = tools[name].action_from_arguments({"input": value})
                             observation = tools[name](action)
+                            check_cancelled(observer)
                             require(not observation.is_error, "SDK returned a tool error")
                             texts = [block.text for block in observation.content if hasattr(block, "text")]
                             require(len(texts) == 2 and texts[0] == "[Tool '" + name + "' executed.]",
@@ -270,6 +275,7 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                                 "canonical_expected": canonical, "canonical_matched": actual == canonical,
                                 "observation": observation.model_dump(mode="json")})
                             verify_reference(actual, canonical, expected, args.negative)
+                check_cancelled(observer)
             completed = True
         except KeyboardInterrupt:
             interrupted = True
@@ -281,6 +287,8 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                               "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
         finally:
             observer["finalizing"] = True
+            while observer["creating"]:
+                time.sleep(0.01)
             owned_cleanup = reap_owned_children(children, grace_seconds=0 if failure else 10)
             def child_record(child):
                 exit_code = child.poll()
