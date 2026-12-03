@@ -25,30 +25,79 @@ function Resolve-DestinationOnD([string]$Path, [int]$Depth = 0) {
     }
     return $effective
 }
+# Native calls are defined in memory before any output or environment mutation.
+$assemblyName = [Reflection.AssemblyName]::new('H0GoEnvironment' + [guid]::NewGuid().ToString('N'))
+$assembly = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($assemblyName, [Reflection.Emit.AssemblyBuilderAccess]::Run)
+$module = $assembly.DefineDynamicModule('Native')
+$typeBuilder = $module.DefineType('EnvironmentRestore', [Reflection.TypeAttributes]::Public -bor [Reflection.TypeAttributes]::Abstract -bor [Reflection.TypeAttributes]::Sealed)
+function Add-NativeMethod([string]$Name, [string]$Entry, [type]$Return, [type[]]$Parameters) {
+    $method = $typeBuilder.DefinePInvokeMethod($Name, 'kernel32.dll', $Entry, [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl, [Reflection.CallingConventions]::Standard, $Return, $Parameters, [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+    $method.SetImplementationFlags($method.GetMethodImplementationFlags() -bor [Reflection.MethodImplAttributes]::PreserveSig)
+}
+Add-NativeMethod 'Set' 'SetEnvironmentVariableW' ([bool]) ([type[]]@([string], [string]))
+Add-NativeMethod 'Open' 'CreateFileW' ([IntPtr]) ([type[]]@([string], [uint32], [uint32], [IntPtr], [uint32], [uint32], [IntPtr]))
+Add-NativeMethod 'Close' 'CloseHandle' ([bool]) ([type[]]@([IntPtr]))
+Add-NativeMethod 'Info' 'GetFileInformationByHandleEx' ([bool]) ([type[]]@([IntPtr], [uint32], [IntPtr], [uint32]))
+Add-NativeMethod 'FinalName' 'GetFinalPathNameByHandleW' ([uint32]) ([type[]]@([IntPtr], [Text.StringBuilder], [uint32], [uint32]))
+$restoreNative = $typeBuilder.CreateType()
+$pathHandles = [Collections.Generic.List[IntPtr]]::new()
+function Open-AnchoredPath([string]$Path, [bool]$Directory) {
+    $flags = [uint32]2097280
+    if ($Directory) { $flags = [uint32]35651584 }
+    $nativePath = $Path
+    if (-not $nativePath.StartsWith('\\?\')) { $nativePath = '\\?\' + [IO.Path]::GetFullPath($nativePath) }
+    $handle = $restoreNative::Open($nativePath, [uint32]2147483648, [uint32]1, [IntPtr]::Zero, [uint32]3, $flags, [IntPtr]::Zero)
+    if ($handle.ToInt64() -eq -1) { throw "Could not anchor path: $Path" }
+    $buffer = [IntPtr]::Zero
+    try {
+        $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal(8)
+        if (-not $restoreNative::Info($handle, [uint32]9, $buffer, [uint32]8)) { throw 'Could not inspect anchored path' }
+        $attributes = [Runtime.InteropServices.Marshal]::ReadInt32($buffer)
+        if (($attributes -band 1024) -ne 0 -or (($attributes -band 16) -ne 0) -ne $Directory) { throw 'Anchored paths must have the expected type without reparse points' }
+        $name = [Text.StringBuilder]::new(512)
+        while ($true) {
+            $length = $restoreNative::FinalName($handle, $name, [uint32]$name.Capacity, [uint32]0)
+            if ($length -eq 0) { throw 'Could not resolve anchored path' }
+            if ($length -lt $name.Capacity) { break }
+            $name.Capacity = [int]$length + 1
+        }
+        $final = $name.ToString()
+        if ($final.StartsWith('\\?\')) { $final = $final.Substring(4) }
+        if ([IO.Path]::GetPathRoot($final) -ine 'D:\') { throw 'Anchored path must resolve to D:' }
+        $pathHandles.Add($handle)
+        return $final
+    } catch {
+        $null = $restoreNative::Close($handle)
+        throw
+    } finally {
+        if ($buffer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer) }
+    }
+}
+function New-AnchoredDirectoryOnD([string]$Path) {
+    $full = Resolve-DestinationOnD $Path
+    $current = Open-AnchoredPath 'D:\' $true
+    foreach ($part in $full.Substring(3).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
+        $candidate = Join-Path $current $part
+        if (-not (Test-Path -LiteralPath $candidate)) { $null = New-Item -ItemType Directory -Path $candidate }
+        $current = Open-AnchoredPath $candidate $true
+    }
+    return $current
+}
 $CacheRoot = Resolve-DestinationOnD $CacheRoot
 $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
 if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }
 if ((Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash -ine '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1') { throw 'Native binary SHA-256 mismatch' }
-$cache = $CacheRoot
-$work = Resolve-DestinationOnD (Join-Path $cache ([guid]::NewGuid().ToString('N')))
-$temporary = Resolve-DestinationOnD (Join-Path $work 'tmp')
-$moduleCache = Resolve-DestinationOnD (Join-Path $work 'module-cache')
-$buildCache = Resolve-DestinationOnD (Join-Path $work 'build-cache')
-$goPath = Resolve-DestinationOnD (Join-Path $work 'gopath')
-$appData = Resolve-DestinationOnD (Join-Path $work 'user-config')
-$localAppData = Resolve-DestinationOnD (Join-Path $work 'user-local')
-$null = New-Item -ItemType Directory -Force -Path $cache, $work, $temporary, $moduleCache, $buildCache, $goPath, $appData, $localAppData
-# Define a two-string Win32 call entirely in memory. Unlike the .NET 8
-# convenience API, it preserves a present value that is explicitly empty.
-$assemblyName = [Reflection.AssemblyName]::new('H0GoEnvironment' + [guid]::NewGuid().ToString('N'))
-$assembly = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($assemblyName, [Reflection.Emit.AssemblyBuilderAccess]::Run)
-$module = $assembly.DefineDynamicModule('Native')
-$typeBuilder = $module.DefineType('EnvironmentRestore', [Reflection.TypeAttributes]::Public -bor [Reflection.TypeAttributes]::Abstract -bor [Reflection.TypeAttributes]::Sealed)
-$method = $typeBuilder.DefinePInvokeMethod('Set', 'kernel32.dll', 'SetEnvironmentVariableW', [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl, [Reflection.CallingConventions]::Standard, [bool], [type[]]@([string], [string]), [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
-$method.SetImplementationFlags($method.GetMethodImplementationFlags() -bor [Reflection.MethodImplAttributes]::PreserveSig)
-$restoreNative = $typeBuilder.CreateType()
-$environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY', 'APPDATA', 'LOCALAPPDATA', 'TEST_TELEMETRY_DIR', 'H0_REPLAY_TEST_NATIVE_WRAPPER', 'H0_REPLAY_TEST_SHADOW')
+try {
+$cache = New-AnchoredDirectoryOnD $CacheRoot
+$work = New-AnchoredDirectoryOnD (Join-Path $cache ([guid]::NewGuid().ToString('N')))
+$temporary = New-AnchoredDirectoryOnD (Join-Path $work 'tmp')
+$moduleCache = New-AnchoredDirectoryOnD (Join-Path $work 'module-cache')
+$buildCache = New-AnchoredDirectoryOnD (Join-Path $work 'build-cache')
+$goPath = New-AnchoredDirectoryOnD (Join-Path $work 'gopath')
+$appData = New-AnchoredDirectoryOnD (Join-Path $work 'user-config')
+$localAppData = New-AnchoredDirectoryOnD (Join-Path $work 'user-local')
+$environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY', 'APPDATA', 'LOCALAPPDATA', 'TEST_TELEMETRY_DIR', 'H0_REPLAY_TEST_NATIVE_WRAPPER', 'H0_REPLAY_TEST_SHADOW', 'GOCACHEPROG')
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 $locationPushed = $false
@@ -69,6 +118,7 @@ $env:LOCALAPPDATA = $localAppData
 Remove-Item -LiteralPath Env:TEST_TELEMETRY_DIR -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath Env:H0_REPLAY_TEST_NATIVE_WRAPPER -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath Env:H0_REPLAY_TEST_SHADOW -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath Env:GOCACHEPROG -ErrorAction SilentlyContinue
 Push-Location -LiteralPath $PSScriptRoot
 $locationPushed = $true
     & $go telemetry off
@@ -91,6 +141,7 @@ $locationPushed = $true
     $executable = Join-Path $work 'trial.exe'
     & $go build -mod=readonly -trimpath -o $executable .
     if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
+    $executable = Open-AnchoredPath $executable $false
     $resultFile = Join-Path $work 'trial-result.json'
     & $executable $binaryPath | Set-Content -LiteralPath $resultFile -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Native replay failed' }
@@ -109,4 +160,7 @@ $locationPushed = $true
             elseif (-not $restoreNative::Set($name, [string]$savedEnvironment[$name])) { throw "Could not restore caller environment variable: $name" }
         }
     }
+}
+} finally {
+    for ($index = $pathHandles.Count - 1; $index -ge 0; $index--) { $null = $restoreNative::Close($pathHandles[$index]) }
 }

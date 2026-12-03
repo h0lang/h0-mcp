@@ -104,6 +104,7 @@ jobs:
             $env:APPDATA = Join-Path $cacheRoot 'user-config'
             $env:LOCALAPPDATA = Join-Path $cacheRoot 'user-local'
             Remove-Item -LiteralPath Env:TEST_TELEMETRY_DIR -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath Env:GOCACHEPROG -ErrorAction SilentlyContinue
             $env:GOWORK = 'off'
             $env:GOFLAGS = ''
             $env:GO111MODULE = 'on'

@@ -202,10 +202,12 @@ func TestUnusedLegacyCachesDoNotRedirectFreshOutputs(t *testing.T) {
 	probeSource := filepath.Join(probeDirectory, "probe.go")
 	probeExe := filepath.Join(probeDirectory, "go.exe")
 	probeCode := `package main
-import("encoding/json";"os")
+import("encoding/json";"os";"strconv")
 func main(){
  f,e:=os.Create(os.Getenv("H0_CACHE_PROBE_REPORT"));if e!=nil{os.Exit(95)}
  values:=map[string]string{};for _,key:=range []string{"GOMODCACHE","GOCACHE","GOPATH"}{values[key]=os.Getenv(key)}
+ ancestor:=os.Getenv("H0_CACHE_PROBE_ANCESTOR");renameErr:=os.Rename(ancestor,ancestor+"-moved")
+ values["RENAME_BLOCKED"]=strconv.FormatBool(renameErr!=nil);values["GOCACHEPROG"]=os.Getenv("GOCACHEPROG")
  if json.NewEncoder(f).Encode(values)!=nil{os.Exit(96)};if f.Close()!=nil{os.Exit(97)};os.Exit(17)
 }
 `
@@ -232,7 +234,7 @@ func main(){
 			}
 			report := filepath.Join(t.TempDir(), "probe.json")
 			command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
-			command.Env = append(os.Environ(), "PATH="+probeDirectory+string(os.PathListSeparator)+os.Getenv("PATH"), "H0_CACHE_PROBE_REPORT="+report)
+			command.Env = append(os.Environ(), "PATH="+probeDirectory+string(os.PathListSeparator)+os.Getenv("PATH"), "H0_CACHE_PROBE_REPORT="+report, "H0_CACHE_PROBE_ANCESTOR="+cache, "GOCACHEPROG="+probeExe)
 			output, err := command.CombinedOutput()
 			if err == nil || !strings.Contains(string(output), "Go telemetry configuration failed") {
 				t.Fatalf("unexpected result: %s %v", output, err)
@@ -244,6 +246,9 @@ func main(){
 			var values map[string]string
 			if err := json.Unmarshal(data, &values); err != nil {
 				t.Fatal(err)
+			}
+			if values["RENAME_BLOCKED"] != "true" || values["GOCACHEPROG"] != "" {
+				t.Fatal("cache ancestor or external cache program was not isolated")
 			}
 			parent := ""
 			for key, name := range map[string]string{"GOMODCACHE": "module-cache", "GOCACHE": "build-cache", "GOPATH": "gopath"} {
@@ -267,6 +272,12 @@ func main(){
 				if err != nil || !strings.EqualFold(filepath.Clean(target), `C:\Windows`) {
 					t.Fatal("legacy junction changed")
 				}
+			}
+			if err := os.Rename(cache, cache+"-released"); err != nil {
+				t.Fatal("cache anchor was not released")
+			}
+			if err := os.Rename(cache+"-released", cache); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
