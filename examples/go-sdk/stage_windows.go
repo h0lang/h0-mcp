@@ -19,6 +19,7 @@ type stagedNative struct {
 	Size      int
 	file      *os.File
 	directory *os.File
+	root      *os.File
 }
 
 func (s *stagedNative) Close() {
@@ -33,6 +34,10 @@ func (s *stagedNative) Close() {
 	if s.directory != nil {
 		s.directory.Close()
 		s.directory = nil
+	}
+	if s.root != nil {
+		s.root.Close()
+		s.root = nil
 	}
 	// Retain staged artifacts with the replay cache for inspection. Never remove
 	// a pathname here: creation may have failed or its entry may be replaced.
@@ -67,22 +72,19 @@ func stageNative(source string) (s *stagedNative, err error) {
 	if !strings.EqualFold(filepath.Ext(source), ".exe") {
 		return nil, fmt.Errorf("Windows replay requires an explicit .exe path")
 	}
-	root := os.TempDir()
-	if !strings.EqualFold(filepath.VolumeName(root), "D:") {
-		root = `D:\`
-	}
-	root, err = filepath.EvalSymlinks(root)
+	// Stage immediately under the held drive root: no mutable TEMP ancestor
+	// remains in the executable's launch path.
+	root := `D:\`
+	rootHandle, err := readLocked(root, true)
 	if err != nil {
 		return nil, err
-	}
-	if !strings.EqualFold(filepath.VolumeName(root), "D:") {
-		return nil, fmt.Errorf("staging directory must resolve to D:")
 	}
 	directory, err := os.MkdirTemp(root, "h0-native-")
 	if err != nil {
+		rootHandle.Close()
 		return nil, err
 	}
-	s = &stagedNative{Path: filepath.Join(directory, "h0-mcp.exe")}
+	s = &stagedNative{Path: filepath.Join(directory, "h0-mcp.exe"), root: rootHandle}
 	cleanup := s
 	defer func() {
 		if err != nil {

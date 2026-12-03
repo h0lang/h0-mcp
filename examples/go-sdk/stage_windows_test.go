@@ -266,3 +266,39 @@ func TestOutsideDTempFallsBackToD(t *testing.T) {
 		t.Fatal("staging did not stay on D:")
 	}
 }
+
+func TestStagingIgnoresRetargetedTempAncestor(t *testing.T) {
+	fixture := nativeFixture(t)
+	directory := t.TempDir()
+	ancestor := filepath.Join(directory, "mutable-temp")
+	if err := os.Mkdir(ancestor, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEMP", ancestor)
+	t.Setenv("TMP", ancestor)
+	staged, err := stageNative(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Close()
+	if staged.root == nil || !strings.EqualFold(filepath.Dir(filepath.Dir(staged.Path)), `D:\`) {
+		t.Fatal("staging path still depends on mutable ancestors")
+	}
+	if err := os.Rename(ancestor, ancestor+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_ANCESTOR -Target 'C:\Windows' | Out-Null`)
+	create.Env = append(os.Environ(), "H0_TEST_ANCESTOR="+ancestor, "TEMP="+directory, "TMP="+directory)
+	if output, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("retarget owned TEMP ancestor: %s %v", output, err)
+	}
+	t.Setenv("TEMP", directory)
+	t.Setenv("TMP", directory)
+	var result report
+	if err := sessionTrial(&result, 1, []string{"held root"}, staged.Path); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Comparisons) != 2 || result.PingChecks != 1 || result.Sessions[0]["native_exit_code"] != 0 {
+		t.Fatal("retargeted TEMP changed protected session")
+	}
+}

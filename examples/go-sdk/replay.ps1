@@ -36,6 +36,11 @@ $moduleCache = Resolve-DestinationOnD (Join-Path $cache 'module-cache')
 $buildCache = Resolve-DestinationOnD (Join-Path $cache 'build-cache')
 $goPath = Resolve-DestinationOnD (Join-Path $cache 'gopath')
 $null = New-Item -ItemType Directory -Force -Path $cache, $work, $temporary, $moduleCache, $buildCache, $goPath
+$environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY')
+$savedEnvironment = @{}
+foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+$locationPushed = $false
+try {
 $env:TEMP = $temporary
 $env:TMP = $env:TEMP
 $env:GOTMPDIR = $env:TEMP
@@ -49,7 +54,7 @@ $env:GO111MODULE = 'on'
 $env:GOTOOLCHAIN = 'local'
 $env:GOTELEMETRY = 'off'
 Push-Location -LiteralPath $PSScriptRoot
-try {
+$locationPushed = $true
     & $go version
     if ($LASTEXITCODE -ne 0) { throw 'go version failed' }
     & $go mod download
@@ -72,5 +77,12 @@ try {
     }
     Write-Output "Replay passed: 24 reference comparisons, 12 pings, 2 native sessions. Result: $resultFile"
 } finally {
-    Pop-Location
+    try {
+        if ($locationPushed) { Pop-Location }
+    } finally {
+        foreach ($name in $environmentNames) {
+            if ($null -eq $savedEnvironment[$name]) { Remove-Item -LiteralPath ("Env:" + $name) -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process') }
+        }
+    }
 }
