@@ -50,7 +50,7 @@ def verify(report):
     if agent is not None:
         need(agent['closed'] is True and agent['tool_choice'] == 'default-auto' and agent['tool_filter'] is None, 'Incomplete or filtered agent run')
         inventory(agent['inventory'])
-        need(1 <= len(agent['provider_requests']) <= 5, 'Wrong provider request count')
+        need(3 <= len(agent['provider_requests']) <= 5, 'Wrong provider request count')
         for request in agent['provider_requests']:
             need(sorted(request['tool_names']) == NAMES and request['tool_choice'] in ('auto', 'omitted'), 'Provider did not receive the full unforced four-tool menu')
         digest = hashlib.sha256(b'SDAh').hexdigest()

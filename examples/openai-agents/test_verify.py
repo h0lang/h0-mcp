@@ -32,7 +32,7 @@ def synthetic_report():
                 context['comparisons'].append({'name': name, 'input': value, 'expected': text, 'actual': {'type': 'text', 'text': text}})
         report['direct'].append(context)
     digest = hashlib.sha256(b'SDAh').hexdigest()
-    agent = {'closed': True, 'tool_choice': 'default-auto', 'tool_filter': None, 'inventory': copy.deepcopy(tools), 'provider_requests': [{'tool_names': NAMES, 'tool_choice': 'omitted'}], 'events': [], 'final_output': 'SDAh ' + digest}
+    agent = {'closed': True, 'tool_choice': 'default-auto', 'tool_filter': None, 'inventory': copy.deepcopy(tools), 'provider_requests': [{'tool_names': list(NAMES), 'tool_choice': 'omitted'} for _ in range(3)], 'events': [], 'final_output': 'SDAh ' + digest}
     record(agent['events'], 'h0_base64', 'H0!', 'SDAh')
     record(agent['events'], 'h0_sha256', 'SDAh', digest)
     report['agent'] = agent
@@ -49,7 +49,9 @@ if __name__ == '__main__':
              (['direct', 0, 'events', 0, 'id'], False),
              (['direct', 0, 'events', 1, 'id'], False),
              (['direct', 0, 'comparisons', 0, 'actual', 'text'], 'wrong'),
-             (['agent', 'closed'], False), (['agent', 'tool_filter'], {}),
+             (['agent', 'closed'], False),
+             (['agent', 'provider_requests'], baseline['agent']['provider_requests'][:1]),
+             (['agent', 'provider_requests'], baseline['agent']['provider_requests'][:2]), (['agent', 'tool_filter'], {}),
              (['agent', 'provider_requests', 0, 'tool_names'], ['h0_base64', 'h0_sha256']),
              (['agent', 'provider_requests', 0, 'tool_choice'], 'required'),
              (['agent', 'events', 2, 'arguments', 'input'], 'H0!'),
