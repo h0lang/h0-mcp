@@ -42,7 +42,7 @@ py -3.12 -B test_verify.py results.json
 if ($LASTEXITCODE -ne 0) { throw 'negative controls failed' }
 ```
 
-On this project, use a D-drive task directory for the checkout and all paths above. The replay checks the native image against SHA-256 `444a2aaec0d013dc9a0292800c1d04762b06ca7e2ba5aff5b9414874170a2fe1` before execution and after completion. This is a trusted caller's initial-file identity check, not a guarantee against hostile concurrent file replacement.
+On this project, use a D-drive task directory for the checkout and all paths above. The replay checks the native image against SHA-256 `444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1` before execution and after completion. This is a trusted caller's initial-file identity check, not a guarantee against hostile concurrent file replacement.
 
 The report path must be new; an existing report is not overwritten. The script prepares Windows asyncio's standard wake-up socketpair before installing an audit hook that rejects subsequent socket connections and the CPython getaddrinfo, gethostbyname, gethostbyname_ex, gethostbyaddr and getnameinfo resolver APIs during SDK imports and replay. The separate test exercises these five resolver APIs plus connect and connect_ex; rejection occurs before lookup or connection. Dependency installation requires network access separately. This hook is a local observation guard, not an operating-system sandbox.
 

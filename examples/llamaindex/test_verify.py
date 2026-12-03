@@ -1,8 +1,9 @@
 import copy
+import re
 import json
 from pathlib import Path
 import sys
-from verify import verify
+from verify import verify, NATIVE_SHA
 
 def mutate(report, path, value):
     target = report
@@ -11,6 +12,9 @@ def mutate(report, path, value):
     target[path[-1]] = value
 
 if __name__ == '__main__':
+    documentation = Path(__file__).with_name('README.md').read_text(encoding='utf-8')
+    if re.findall(r'(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])', documentation) != [NATIVE_SHA]:
+        raise RuntimeError('README native digest disagrees with verifier')
     baseline = json.loads(Path(sys.argv[1]).read_bytes())
     if verify(baseline) != 48:
         raise RuntimeError('Baseline failed')
