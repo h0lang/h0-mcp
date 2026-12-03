@@ -8,7 +8,7 @@ This is a deterministic tool-bridge test. It creates no Agent, Conversation or m
 
 ## Tested platform and pins
 
-A keyboard interrupt during an observed SDK cycle exits 130 and writes an incomplete, failing proof, including when SDK startup is interrupted before the native child is created. Failed lifecycle checks remain recorded. The observer defers SIGINT during native process creation until the child is registered for cleanup, then delivers the interrupt. Its temporary process observer and prior SIGINT handler are restored after cleanup.
+A keyboard interrupt during an observed SDK cycle exits 130 and writes an incomplete, failing proof, including when SDK startup is interrupted before the native child is created. Failed lifecycle checks remain recorded. The observer defers SIGINT during native process creation until the child is registered for cleanup, then delivers the interrupt. Final child cleanup and proof writing also defer SIGINT; an interrupt received while writing causes the proof to be written again as a failure before exit 130. The temporary process observer and prior SIGINT handler are restored after finalization.
 
 - Windows x64 with Python 3.13.14
 - `openhands-sdk==1.66.0`, with all tested client dependencies pinned in `requirements.txt`

@@ -29,10 +29,10 @@ def native_observer(native, children):
 
     original_popen = subprocess.Popen
     original_sigint = signal.getsignal(signal.SIGINT)
-    state = {"creating": 0, "pending": False, "deferred_sigint_count": 0}
+    state = {"creating": 0, "finalizing": False, "pending": False, "deferred_sigint_count": 0}
 
     def on_sigint(signum, frame):
-        if state["creating"]:
+        if state["creating"] or state["finalizing"]:
             state["pending"] = True
             state["deferred_sigint_count"] += 1
         else:
@@ -51,7 +51,7 @@ def native_observer(native, children):
                     if getattr(self, "_child_created", False):
                         children.append(self)
                     state["creating"] -= 1
-                    if not state["creating"] and state["pending"]:
+                    if not state["creating"] and not state["finalizing"] and state["pending"]:
                         state["pending"] = False
                         _thread.interrupt_main()
 
@@ -80,8 +80,8 @@ def staged_executable(output, verified_bytes, verified_digest):
     close_handle.argtypes = [wintypes.HANDLE]
     close_handle.restype = wintypes.BOOL
     invalid = ctypes.c_void_p(-1).value
-    # Deny deletion/renaming of the owned directory while allowing runtime files.
-    directory_handle = create_file(str(output), 0, 1 | 2, None, 3, 0x02000000, None)
+    # FILE_LIST_DIRECTORY participates in share enforcement; deny directory deletion/rename.
+    directory_handle = create_file(str(output), 1, 1 | 2, None, 3, 0x02000000, None)
     require(directory_handle not in (None, invalid), "Could not lock owned output directory")
     try:
         staged = output / "h0-mcp-verified.exe"
@@ -278,6 +278,7 @@ def run_replay(args, output, native, verified_digest, verified_size):
             proof["error"] = {"type": type(error).__name__,
                               "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
         finally:
+            observer["finalizing"] = True
             owned_cleanup = reap_owned_children(children, grace_seconds=0 if failure else 10)
             def child_record(child):
                 exit_code = child.poll()
@@ -314,10 +315,21 @@ def run_replay(args, output, native, verified_digest, verified_size):
             proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
             proof["completed"] = completed
             proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
-    proof["deferred_sigint_count"] = observer["deferred_sigint_count"]
-    with (output / "proof.json").open("x", encoding="utf-8") as evidence:
-        evidence.write(json.dumps(proof, indent=2) + "\n")
-    if interrupted:
+        with (output / "proof.json").open("x", encoding="utf-8") as evidence:
+            while True:
+                if observer["pending"]:
+                    interrupted = True
+                    proof["completed"] = False
+                    proof["passed"] = False
+                    proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
+                proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
+                evidence.seek(0)
+                evidence.write(json.dumps(proof, indent=2) + "\n")
+                evidence.truncate()
+                evidence.flush()
+                if not observer["pending"] or interrupted:
+                    break
+    if interrupted or observer["pending"]:
         raise KeyboardInterrupt
     if failure:
         raise ReplayError(proof["error"]["message"])
