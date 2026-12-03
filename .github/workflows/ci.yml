@@ -101,6 +101,16 @@ jobs:
           $env:GOCACHE = Join-Path $cacheRoot 'build-cache'
           $env:GOPATH = Join-Path $cacheRoot 'gopath'
           $env:GOENV = 'off'
+          $referenceGoEnvironment = @{
+            GOOS = 'windows'; GOARCH = 'amd64'; GOAMD64 = 'v1'; CGO_ENABLED = '0'
+            GOEXPERIMENT = ''; GODEBUG = ''; GOROOT = ''; GOFIPS140 = 'off'
+            GOAUTH = 'off'; GOPROXY = 'https://proxy.golang.org'; GOSUMDB = 'sum.golang.org'
+            GOPRIVATE = ''; GONOPROXY = ''; GONOSUMDB = ''; GOINSECURE = ''
+          }
+          foreach ($name in $referenceGoEnvironment.Keys) {
+            if ($referenceGoEnvironment[$name] -eq '') { Remove-Item -LiteralPath ("Env:" + $name) -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($name, $referenceGoEnvironment[$name], 'Process') }
+          }
             $env:APPDATA = Join-Path $cacheRoot 'user-config'
             $env:LOCALAPPDATA = Join-Path $cacheRoot 'user-local'
             Remove-Item -LiteralPath Env:TEST_TELEMETRY_DIR -ErrorAction SilentlyContinue

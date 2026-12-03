@@ -97,7 +97,14 @@ $buildCache = New-AnchoredDirectoryOnD (Join-Path $work 'build-cache')
 $goPath = New-AnchoredDirectoryOnD (Join-Path $work 'gopath')
 $appData = New-AnchoredDirectoryOnD (Join-Path $work 'user-config')
 $localAppData = New-AnchoredDirectoryOnD (Join-Path $work 'user-local')
+$referenceGoEnvironment = [ordered]@{
+    GOOS = 'windows'; GOARCH = 'amd64'; GOAMD64 = 'v1'; CGO_ENABLED = '0'
+    GOEXPERIMENT = ''; GODEBUG = ''; GOROOT = ''; GOFIPS140 = 'off'
+    GOAUTH = 'off'; GOPROXY = 'https://proxy.golang.org'; GOSUMDB = 'sum.golang.org'
+    GOPRIVATE = ''; GONOPROXY = ''; GONOSUMDB = ''; GOINSECURE = ''
+}
 $environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY', 'APPDATA', 'LOCALAPPDATA', 'TEST_TELEMETRY_DIR', 'H0_REPLAY_TEST_NATIVE_WRAPPER', 'H0_REPLAY_TEST_SHADOW', 'GOCACHEPROG')
+$environmentNames += @($referenceGoEnvironment.Keys)
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 $locationPushed = $false
@@ -119,6 +126,10 @@ Remove-Item -LiteralPath Env:TEST_TELEMETRY_DIR -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath Env:H0_REPLAY_TEST_NATIVE_WRAPPER -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath Env:H0_REPLAY_TEST_SHADOW -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath Env:GOCACHEPROG -ErrorAction SilentlyContinue
+foreach ($name in $referenceGoEnvironment.Keys) {
+    if ($referenceGoEnvironment[$name] -eq '') { Remove-Item -LiteralPath ("Env:" + $name) -ErrorAction SilentlyContinue }
+    else { [Environment]::SetEnvironmentVariable($name, $referenceGoEnvironment[$name], 'Process') }
+}
 Push-Location -LiteralPath $PSScriptRoot
 $locationPushed = $true
     & $go telemetry off
@@ -131,6 +142,11 @@ $locationPushed = $true
     Write-Output "Go telemetry isolated: off; directory: $telemetryDirectory"
     & $go version
     if ($LASTEXITCODE -ne 0) { throw 'go version failed' }
+    $effectiveGo = (& $go env -json GOOS GOARCH GOAMD64 CGO_ENABLED GOEXPERIMENT GOFIPS140 GOPROXY GOSUMDB GOAUTH) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw 'Reference Go configuration lookup failed' }
+    $effectiveGo = $effectiveGo | ConvertFrom-Json
+    if ($effectiveGo.GOOS -ne 'windows' -or $effectiveGo.GOARCH -ne 'amd64' -or $effectiveGo.GOAMD64 -ne 'v1' -or $effectiveGo.CGO_ENABLED -ne '0' -or $effectiveGo.GOFIPS140 -ne 'off') { throw 'Reference Go target configuration mismatch' }
+    $effectiveGo | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'go-reference-environment.json') -Encoding utf8
     & $go mod download
     if ($LASTEXITCODE -ne 0) { throw 'Dependency download failed' }
     & $go mod verify
