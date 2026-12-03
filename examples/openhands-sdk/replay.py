@@ -53,13 +53,13 @@ def native_observer(native, children):
 
     def tracking_class(base):
         class TrackingPopen(base):
-            def __init__(self, command, *positional, **kwargs):
-                owned = (isinstance(command, (list, tuple)) and bool(command)
-                         and str(command[0]).lower() == str(native).lower())
+            def __init__(self, args, *positional, **kwargs):
+                owned = (isinstance(args, (list, tuple)) and bool(args)
+                         and str(args[0]).lower() == str(native).lower())
                 if owned:
                     state["creating"] += 1
                 try:
-                    super().__init__(command, *positional, **kwargs)
+                    super().__init__(args, *positional, **kwargs)
                 finally:
                     if owned:
                         if getattr(self, "_child_created", False):

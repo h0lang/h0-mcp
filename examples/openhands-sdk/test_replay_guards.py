@@ -379,7 +379,7 @@ class WindowsObserverTests(unittest.TestCase):
         from asyncio import windows_utils
 
         class UnitProcess:
-            def __init__(self, command, *args, **kwargs):
+            def __init__(self, args, *positional, **kwargs):
                 self._child_created = True
 
         class UnitWindowsProcess(UnitProcess):
@@ -391,14 +391,18 @@ class WindowsObserverTests(unittest.TestCase):
             with replay.native_observer(Path("unused.exe"), first):
                 subprocess.Popen(["unused.exe"])
                 windows_utils.Popen(["unused.exe"])
-                self.assertEqual(len(first), 2)
+                subprocess.Popen(args=["unused.exe"])
+                windows_utils.Popen(args=["unused.exe"])
+                subprocess.Popen(args=["other.exe"])
+                windows_utils.Popen(args=["other.exe"])
+                self.assertEqual(len(first), 4)
             self.assertIs(subprocess.Popen, UnitProcess)
             self.assertIs(windows_utils.Popen, UnitWindowsProcess)
             windows_utils.Popen(["unused.exe"])
-            self.assertEqual(len(first), 2)
+            self.assertEqual(len(first), 4)
             with replay.native_observer(Path("unused.exe"), second):
                 windows_utils.Popen(["unused.exe"])
-            self.assertEqual(len(first), 2)
+            self.assertEqual(len(first), 4)
             self.assertEqual(len(second), 1)
             self.assertIs(windows_utils.Popen, UnitWindowsProcess)
 
