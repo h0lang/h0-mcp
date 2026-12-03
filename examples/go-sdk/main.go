@@ -9,6 +9,7 @@ import (
  "fmt"
  "os"
  "os/exec"
+ "path/filepath"
  "runtime"
  "sort"
  "strings"
@@ -42,21 +43,22 @@ type report struct {
 
 func run(r *report) error {
  if len(os.Args)!=2 {return fmt.Errorf("usage: trial.exe PATH_TO_RELEASED_H0_MCP")}
- blob,err:=os.ReadFile(os.Args[1]);if err!=nil{return err}
+ binary,err:=filepath.Abs(os.Args[1]);if err!=nil{return err}
+ blob,err:=os.ReadFile(binary);if err!=nil{return err}
  hash:=sha256.Sum256(blob)
  r.BinarySHA=hex.EncodeToString(hash[:]);r.BinaryBytes=len(blob)
  if r.BinarySHA!=binarySHA || len(blob)!=49152{return fmt.Errorf("released native binary mismatch")}
  cases:=[]string{"", "H0 native", "line1\nline2\r\tend", "한글 😀 \"quoted\" \\ path", "zero\x00byte", strings.Repeat("H0",2048)}
  for number:=1;number<=2;number++ {
-  if err:=sessionTrial(r,number,cases);err!=nil{return err}
+  if err:=sessionTrial(r,number,cases,binary);err!=nil{return err}
  }
  r.Passed=true
  return nil
 }
 
-func sessionTrial(r *report,number int,cases []string) (err error) {
+func sessionTrial(r *report,number int,cases []string,binary string) (err error) {
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel()
- command:=exec.CommandContext(ctx,os.Args[1]);command.WaitDelay=3*time.Second
+ command:=exec.CommandContext(ctx,binary);command.WaitDelay=3*time.Second
  client:=mcp.NewClient(&mcp.Implementation{Name:"h0-localagi-sdk-trial",Version:"0.1.0"},nil)
  session,err:=client.Connect(ctx,&mcp.CommandTransport{Command:command},nil)
  if err!=nil{return fmt.Errorf("session %d initialize: %w",number,err)}
