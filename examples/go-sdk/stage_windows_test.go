@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -538,7 +539,7 @@ $ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, 
 $resolver = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DirectoryDestination' }, $true)
 Invoke-Expression $resolver.Extent.Text
 $start = $source.IndexOf('# Native calls are defined')
-$end = $source.IndexOf('$CacheRoot = Resolve-DirectoryDestination ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheRoot))')
+$end = $source.IndexOf('$cacheProvider = $null')
 Invoke-Expression $source.Substring($start, $end - $start)
 # The prefix contains the native definitions and anchoring functions; the
 # existing caller destination has already been checked by the public resolver.
@@ -701,5 +702,103 @@ func TestScriptDefaultAndRelativeCacheFromOutsideDirectory(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestNonFilesystemCacheRejectedBeforeOutputs(t *testing.T) {
+	fixture := nativeFixture(t)
+	outside := t.TempDir()
+	command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", `HKCU:\Software`)
+	// Use an absolute script because the process cwd intentionally differs.
+	source, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command.Args[3] = filepath.Join(source, "replay.ps1")
+	command.Dir = outside
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "CacheRoot must use the FileSystem provider") {
+		t.Fatalf("%s %v", output, err)
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil || len(entries) != 0 {
+		t.Fatal("provider rejection created output", err)
+	}
+}
+
+func TestTraverseOnlyAncestorPreservesLocks(t *testing.T) {
+	fixture := nativeFixture(t)
+	directory := t.TempDir()
+	restricted := filepath.Join(directory, "traverse parent")
+	selected := filepath.Join(restricted, "writable child")
+	if err := os.MkdirAll(selected, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// This explicit deny affects only the owned parent, not its child. Preserve
+	// and restore its original descriptor before testing cleanup enumerates it.
+	alias := filepath.Join(restricted, "workspace link")
+	link := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_ACL_ALIAS -Target $env:H0_ACL_TARGET | Out-Null`)
+	link.Env = append(os.Environ(), "H0_ACL_ALIAS="+alias, "H0_ACL_TARGET="+selected)
+	if output, err := link.CombinedOutput(); err != nil {
+		t.Fatalf("owned ACL junction: %s %v", output, err)
+	}
+	restore := filepath.Join(directory, "original-acl.xml")
+	setup := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; $path=$env:H0_ACL_PARENT; Get-Acl -LiteralPath $path | Export-Clixml -LiteralPath $env:H0_ACL_SAVED; $acl=Get-Acl -LiteralPath $path; $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User; $deny=[Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::ListDirectory,[Security.AccessControl.AccessControlType]::Deny); $acl.AddAccessRule($deny); Set-Acl -LiteralPath $path -AclObject $acl`)
+	setup.Env = append(os.Environ(), "H0_ACL_PARENT="+restricted, "H0_ACL_SAVED="+restore)
+	if output, err := setup.CombinedOutput(); err != nil {
+		t.Fatalf("set owned ACL: %s %v", output, err)
+	}
+	defer func() {
+		command := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; Set-Acl -LiteralPath $env:H0_ACL_PARENT -AclObject (Import-Clixml -LiteralPath $env:H0_ACL_SAVED)`)
+		command.Env = setup.Env
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Errorf("restore owned ACL: %s %v", output, err)
+		}
+	}()
+	// Real old-access negative: listing is denied while the child remains writable.
+	name, err := syscall.UTF16PtrFromString(extendedWindowsPath(restricted))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, oldErr := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if oldErr == nil {
+		syscall.CloseHandle(old)
+		t.Fatal("old GENERIC_READ negative did not fail")
+	}
+	staged, err := stageNative(fixture, alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for session := 1; session <= 2; session++ {
+		if err := os.Rename(restricted, restricted+"-moved"); err == nil {
+			t.Fatal("traverse-only anchor allowed rename")
+		}
+		var result report
+		if err := sessionTrial(&result, session, []string{"traverse-only ancestor"}, staged.Path); err != nil {
+			staged.Close()
+			t.Fatal(err)
+		}
+	}
+	staged.Close()
+	// Probe actual PowerShell anchoring from the script prefix without invoking Go.
+	source, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; $source=Get-Content -LiteralPath (Join-Path $env:H0_ACL_SOURCE 'replay.ps1') -Raw -Encoding utf8; $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$null,[ref]$null); $resolver=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DirectoryDestination'},$true); Invoke-Expression $resolver.Extent.Text; $start=$source.IndexOf('# Native calls are defined'); $end=$source.IndexOf('$cacheProvider = $null'); Invoke-Expression $source.Substring($start,$end-$start); try { $folder=New-AnchoredDirectory (Join-Path $env:H0_ACL_SELECTED 'new child'); $blocked=$false; try{[IO.Directory]::Move($env:H0_ACL_PARENT,$env:H0_ACL_PARENT+'-moved')}catch{$blocked=$true}; if(-not $blocked){throw 'PowerShell ancestor was not anchored'}; [IO.File]::WriteAllText((Join-Path $folder 'writable.txt'),'owned') } finally {for($index=$pathHandles.Count-1;$index -ge 0;$index--){$null=$restoreNative::Close($pathHandles[$index])}}`)
+	probe.Env = append(setup.Env, "H0_ACL_SOURCE="+source, "H0_ACL_SELECTED="+alias)
+	if output, err := probe.CombinedOutput(); err != nil {
+		t.Fatalf("traverse-only launcher probe: %s %v", output, err)
+	}
+	extended := exec.Command(probe.Path, probe.Args[1:]...)
+	extended.Env = append(setup.Env, "H0_ACL_SOURCE="+source, "H0_ACL_SELECTED="+extendedWindowsPath(alias))
+	if output, err := extended.CombinedOutput(); err != nil {
+		t.Fatalf("extended selected path probe: %s %v", output, err)
+	}
+	if err := os.Rename(restricted, restricted+"-released"); err != nil {
+		t.Fatal("traverse-only anchor not released", err)
+	}
+	if err := os.Rename(restricted+"-released", restricted); err != nil {
+		t.Fatal(err)
 	}
 }

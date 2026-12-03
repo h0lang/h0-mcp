@@ -70,24 +70,44 @@ function Write-ProtectedReplayReport([string]$Path, [scriptblock]$Produce, [stri
         Write-Output 'H0_GO_REPLAY_REPORT_END'
     } finally { $stream.Dispose() }
 }
-function Resolve-DirectoryDestination([string]$Path, [int]$Depth = 0) {
-    if ($Depth -gt 40) { throw 'CacheRoot link depth exceeded' }
-    $full = [IO.Path]::GetFullPath($Path)
-    $root = [IO.Path]::GetPathRoot($full)
-    if ([string]::IsNullOrEmpty($root)) { throw 'CacheRoot requires an absolute Windows filesystem path' }
-    $effective = $root
-    foreach ($part in $full.Substring($root.Length).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
-        $effective = Join-Path $effective $part
-        if (Test-Path -LiteralPath $effective) {
-            $item = Get-Item -LiteralPath $effective -Force
-            if (-not $item.PSIsContainer) { throw 'CacheRoot must be a directory' }
-            $target = $item.ResolveLinkTarget($true)
-            if ($null -ne $target) {
-                $effective = Resolve-DirectoryDestination $target.FullName ($Depth + 1)
-            }
-        }
+function Resolve-DirectoryDestination([string]$Path) {
+    $current = [IO.Path]::GetFullPath($Path)
+    if (-not [IO.Path]::IsPathFullyQualified($current)) { throw 'CacheRoot requires an absolute Windows filesystem path' }
+    $missing = [Collections.Generic.List[string]]::new()
+    while (-not (Test-Path -LiteralPath $current)) {
+        $parent = [IO.Path]::GetDirectoryName($current.TrimEnd([char]92))
+        if ([string]::IsNullOrEmpty($parent) -or $parent -eq $current) { throw 'CacheRoot has no accessible existing ancestor' }
+        $missing.Add([IO.Path]::GetFileName($current.TrimEnd([char]92)))
+        $current = $parent
     }
-    return $effective
+    if (-not (Get-Item -LiteralPath $current -Force).PSIsContainer) { throw 'CacheRoot must be a directory' }
+    # Follow configured links through an existing handle without listing its
+    # parent. The resolved path is then walked with held, reparse-rejecting locks.
+    $nativePath = if ($current.StartsWith('\\?\')) { $current } elseif ($current.StartsWith('\\')) { '\\?\UNC\' + $current.Substring(2) } else { '\\?\' + $current }
+    $handle = $restoreNative::Open($nativePath, [uint32]1048736, [uint32]7, [IntPtr]::Zero, [uint32]3, [uint32]33554432, [IntPtr]::Zero)
+    if ($handle.ToInt64() -eq -1) { throw "Could not resolve configured directory: $current" }
+    $buffer = [IntPtr]::Zero
+    try {
+        $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal(8)
+        if (-not $restoreNative::Info($handle, [uint32]9, $buffer, [uint32]8)) { throw 'Could not inspect configured directory' }
+        if (([Runtime.InteropServices.Marshal]::ReadInt32($buffer) -band 16) -eq 0) { throw 'CacheRoot must be a directory' }
+        $name = [Text.StringBuilder]::new(512)
+        while ($true) {
+            $length = $restoreNative::FinalName($handle, $name, [uint32]$name.Capacity, [uint32]0)
+            if ($length -eq 0) { throw 'Could not resolve configured directory' }
+            if ($length -lt $name.Capacity) { break }
+            $name.Capacity = [int]$length + 1
+        }
+        $effective = $name.ToString()
+        if ($effective.StartsWith('\\?\UNC\')) { $effective = '\\' + $effective.Substring(8) }
+        elseif ($effective.StartsWith('\\?\')) { $effective = $effective.Substring(4) }
+        if (-not [IO.Path]::IsPathFullyQualified($effective)) { throw 'Configured directory has no absolute Windows path' }
+        for ($index = $missing.Count - 1; $index -ge 0; $index--) { $effective = Join-Path $effective $missing[$index] }
+        return $effective
+    } finally {
+        if ($buffer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer) }
+        $null = $restoreNative::Close($handle)
+    }
 }
 # Native calls are defined in memory before any output or environment mutation.
 $assemblyName = [Reflection.AssemblyName]::new('H0GoEnvironment' + [guid]::NewGuid().ToString('N'))
@@ -114,7 +134,8 @@ function Open-AnchoredPath([string]$Path, [bool]$Directory) {
         $nativePath = [IO.Path]::GetFullPath($nativePath)
         $nativePath = if ($nativePath.StartsWith('\\')) { '\\?\UNC\' + $nativePath.Substring(2) } else { '\\?\' + $nativePath }
     }
-    $handle = $restoreNative::Open($nativePath, [uint32]2147483648, [uint32]1, [IntPtr]::Zero, [uint32]3, $flags, [IntPtr]::Zero)
+    $access = if ($Directory) { [uint32]1048736 } else { [uint32]2147483648 }
+    $handle = $restoreNative::Open($nativePath, $access, [uint32]1, [IntPtr]::Zero, [uint32]3, $flags, [IntPtr]::Zero)
     if ($handle.ToInt64() -eq -1) { throw "Could not anchor path: $Path" }
     return Confirm-AnchoredHandle $Path $handle $Directory
 }
@@ -179,7 +200,7 @@ function New-FreshAnchoredDirectory([string]$Parent, [string]$Name) {
         [Runtime.InteropServices.Marshal]::WriteIntPtr($attributes, 16, $unicode)
         [Runtime.InteropServices.Marshal]::WriteInt32($attributes, 24, 64)
         $handle = [IntPtr]::Zero
-        $status = $restoreNative::CreateDirectory([ref]$handle, [uint32]1179785, $attributes, $statusBlock, [IntPtr]::Zero, [uint32]16, [uint32]1, [uint32]2, [uint32]2097185, [IntPtr]::Zero, [uint32]0)
+        $status = $restoreNative::CreateDirectory([ref]$handle, [uint32]1048736, $attributes, $statusBlock, [IntPtr]::Zero, [uint32]16, [uint32]1, [uint32]2, [uint32]2097185, [IntPtr]::Zero, [uint32]0)
         if ($status -lt 0) { throw "Exclusive fresh directory creation failed: $full ($status)" }
         if ([Runtime.InteropServices.Marshal]::ReadIntPtr($statusBlock, 8).ToInt64() -ne 2) {
             $null = $restoreNative::Close($handle)
@@ -190,7 +211,11 @@ function New-FreshAnchoredDirectory([string]$Parent, [string]$Name) {
         foreach ($buffer in @($statusBlock, $attributes, $unicode, $text)) { [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer) }
     }
 }
-$CacheRoot = Resolve-DirectoryDestination ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheRoot))
+$cacheProvider = $null
+$cacheDrive = $null
+$cachePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheRoot, [ref]$cacheProvider, [ref]$cacheDrive)
+if ($cacheProvider.Name -ne 'FileSystem') { throw 'CacheRoot must use the FileSystem provider' }
+$CacheRoot = Resolve-DirectoryDestination $cachePath
 $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
 if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }

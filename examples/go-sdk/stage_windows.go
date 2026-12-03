@@ -73,7 +73,11 @@ func readLocked(path string, directory bool) (*os.File, error) {
 	if directory {
 		flags = syscall.FILE_FLAG_BACKUP_SEMANTICS | syscall.FILE_FLAG_OPEN_REPARSE_POINT
 	}
-	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, flags, 0)
+	access := uint32(syscall.GENERIC_READ)
+	if directory {
+		access = 0x1000a0
+	} // SYNCHRONIZE | FILE_READ_ATTRIBUTES | FILE_TRAVERSE, no listing.
+	handle, err := syscall.CreateFile(name, access, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, flags, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +117,7 @@ func createLockedDirectory(parent *os.File, name, path string) (*os.File, error)
 	attributes.Length = uint32(unsafe.Sizeof(attributes))
 	var handle syscall.Handle
 	var status nativeIOStatus
-	result, _, _ := ntCreateFile.Call(uintptr(unsafe.Pointer(&handle)), 0x120089, uintptr(unsafe.Pointer(&attributes)), uintptr(unsafe.Pointer(&status)), 0, 0x10, syscall.FILE_SHARE_READ, 2, 0x200021, 0, 0)
+	result, _, _ := ntCreateFile.Call(uintptr(unsafe.Pointer(&handle)), 0x1000a0, uintptr(unsafe.Pointer(&attributes)), uintptr(unsafe.Pointer(&status)), 0, 0x10, syscall.FILE_SHARE_READ, 2, 0x200021, 0, 0)
 	runtime.KeepAlive(text)
 	runtime.KeepAlive(unicode)
 	runtime.KeepAlive(attributes)
@@ -136,7 +140,7 @@ func finalDirectoryPath(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	handle, err := syscall.CreateFile(name, 0x1000a0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		return "", err
 	}
