@@ -1,0 +1,31 @@
+# H0 native tools from the Go MCP SDK
+
+Connect the official Go MCP SDK to H0's released Windows x64 stdio server. This source-only replay uses SDK v1.2.0, the version referenced by [LocalAGI at the inspected source revision](https://github.com/mudler/LocalAGI/blob/7aa0c8fea076722b277ca521038ae9f132d3f4d1/go.mod). It exercises the SDK directly. It does not run the LocalAGI application or a model.
+
+## What was measured
+
+On Windows x64 with Go 1.27.4, the runner opened two fresh native sessions and discovered four tools in each. Across those sessions, 24 Base64/SHA-256 calls matched Go standard-library references. A separate verifier recomputed all 24 results. Twelve pre-call ping requests succeeded, and both owned native children were reaped with exit status zero after session closure.
+
+The six inputs cover empty text, ASCII, line breaks and control characters, Korean and emoji, an embedded NUL, and 4,096 UTF-8 bytes. Both sessions negotiated MCP `2024-11-05`. The native server reports version `1.0.0`; its package release tag is `v0.1.1`.
+
+Merkle-root and C ABI layout tools were discovered only. LocalAGI's agent lifecycle, action schema conversion, reconnection and model behavior were not tested. Linux SDK compatibility, general reliability, performance, token savings and outside adoption were not measured.
+
+## Run on Windows
+
+Install Go 1.27.4 and PowerShell 7, then extract this archive to a directory on D:. The module declares Go 1.26.0 as its minimum; this replay was executed using 1.27.4. The first build needs network access for the pinned Go modules. No model, model key or paid API is used.
+
+Download `h0-mcp-windows-x64.exe` from the [public release](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.1). The script verifies its exact size and SHA-256 before running it.
+
+```powershell
+.\replay.ps1 -Binary 'D:\H0 native tools\h0-mcp-windows-x64.exe'
+```
+
+Temporary files, module downloads, build cache and result files default to `D:\h0-go-sdk-replay-cache`. Use `-CacheRoot` to choose another D: directory. The script stops on a dependency, build, native process or reference-check failure and prints the result file path on success. It does not change your global Go configuration.
+
+The 49,152-byte measurement applies only to the native H0 server. Go, its SDK dependencies and the compiled replay client are separate. This archive includes source and a recorded result, not either executable.
+
+## Files and provenance
+
+In the replay archive, `main.go`, `go.mod` and `go.sum` are byte-identical to the tested source. `trial-result.json` contains the first trial and `public-script-result.json` contains the successful replay using the supplied PowerShell script. Each record has 24 reference comparisons, 12 pings and two fresh sessions; both records were independently checked. `proof.json` describes verification scope, while `SHA256SUMS` covers the other files. `replay.ps1` builds and runs a fresh trial.
+
+The source is distributed under Apache License 2.0; see `LICENSE`. H0 and this replay were prepared with AI assistance and maintainer authorization.

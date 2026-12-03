@@ -1,0 +1,47 @@
+param(
+    [Parameter(Mandatory = $true)][string]$Binary,
+    [string]$CacheRoot = 'D:\h0-go-sdk-replay-cache'
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$go = (Get-Command go -CommandType Application -ErrorAction Stop).Source
+$binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
+if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }
+if ((Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash -ine '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1') { throw 'Native binary SHA-256 mismatch' }
+$null = New-Item -ItemType Directory -Force -Path $CacheRoot
+$cache = (Resolve-Path -LiteralPath $CacheRoot).Path
+$work = Join-Path $cache ([guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Force -Path $work, (Join-Path $work 'tmp'), (Join-Path $cache 'module-cache'), (Join-Path $cache 'build-cache'), (Join-Path $cache 'gopath')
+$env:TEMP = Join-Path $work 'tmp'
+$env:TMP = $env:TEMP
+$env:GOTMPDIR = $env:TEMP
+$env:GOMODCACHE = Join-Path $cache 'module-cache'
+$env:GOCACHE = Join-Path $cache 'build-cache'
+$env:GOPATH = Join-Path $cache 'gopath'
+$env:GOENV = 'off'
+$env:GOTOOLCHAIN = 'local'
+$env:GOTELEMETRY = 'off'
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    & $go version
+    if ($LASTEXITCODE -ne 0) { throw 'go version failed' }
+    & $go mod download
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency download failed' }
+    & $go mod verify
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency verification failed' }
+    $executable = Join-Path $work 'trial.exe'
+    & $go build -mod=readonly -trimpath -o $executable .
+    if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
+    $resultFile = Join-Path $work 'trial-result.json'
+    & $executable $binaryPath | Set-Content -LiteralPath $resultFile -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { throw 'Native replay failed' }
+    $result = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
+    if (-not $result.passed -or @($result.comparisons).Count -ne 24 -or $result.ping_checks -ne 12 -or @($result.sessions).Count -ne 2) { throw 'Replay result counts mismatch' }
+    if ($result.sessions[0].native_pid -eq $result.sessions[1].native_pid) { throw 'Expected distinct native child processes' }
+    foreach ($session in $result.sessions) {
+        if (-not $session.native_exited -or $session.native_exit_code -ne 0) { throw 'Native child exit was not verified' }
+    }
+    Write-Output "Replay passed: 24 reference comparisons, 12 pings, 2 native sessions. Result: $resultFile"
+} finally {
+    Pop-Location
+}
