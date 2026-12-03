@@ -20,7 +20,8 @@ if __name__ == '__main__':
         if verify(candidate) != 48:
             raise RuntimeError('Compatible Python metadata rejected')
     cases = [
-        (['passed'], False), (['versions', 'mcp'], '2.0.0'),
+        (['passed'], False), (['error'], None), (['error'], {}),
+        (['error'], {'type': 'RuntimeError', 'message': 'shutdown failed'}), (['versions', 'mcp'], '2.0.0'),
         (['python'], '3.11.14'), (['python'], '3.13.0'),
         (['python'], '3.12'), (['python'], '3.12.14rc1'),
         (['python'], '3.12.14\n'), (['python'], 3.12),
@@ -78,6 +79,18 @@ if __name__ == '__main__':
         except (KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
         raise RuntimeError('Malformed report accepted: ' + repr(path))
+    # Matching invalid metadata in both inventories must not validate itself.
+    for invalid in (None, False, 0, [], {}, {'invalid': 'object'}):
+        candidate = copy.deepcopy(baseline)
+        original = candidate['contexts'][0]['native_discovery']['tools'][0]
+        converted = next(t for t in candidate['contexts'][0]['converted_tools'] if t['function']['name'] == original['name'])
+        original['description'] = invalid
+        converted['function']['description'] = invalid
+        try:
+            verify(candidate)
+        except (KeyError, TypeError, ValueError, IndexError, StopIteration):
+            continue
+        raise RuntimeError('Matching malformed descriptions accepted')
     # Deleting a required native schema must fail as well as replacing it.
     for index in range(4):
         candidate = copy.deepcopy(baseline)
@@ -103,4 +116,45 @@ if __name__ == '__main__':
         pass
     else:
         raise RuntimeError('Missing initialization capabilities accepted')
-    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases) + 6, 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))
+    # Execute the actual CLI block with an injected Runner shutdown fault.
+    # No SDK, native child, event loop, or model is executed by this control.
+    import ast
+    import tempfile
+    from types import SimpleNamespace
+    tree = ast.parse(Path(__file__).with_name('replay.py').read_text(encoding='utf-8'))
+    cli = next(node for node in tree.body if isinstance(node, ast.If) and isinstance(node.test, ast.Compare) and isinstance(node.test.left, ast.Name) and node.test.left.id == '__name__')
+    for fault in (RuntimeError, KeyboardInterrupt):
+        with tempfile.TemporaryDirectory() as directory:
+            native = Path(directory) / 'native.fixture'
+            native.write_bytes(b'fixture, not executed')
+            destination = Path(directory) / 'report.json'
+            def fake_run(native_path, report):
+                report.update(copy.deepcopy(baseline))
+                report['passed'] = False
+                return None
+            class FaultRunner:
+                def __init__(self, **kwargs):
+                    pass
+                def __enter__(self):
+                    return self
+                def run(self, value):
+                    return None
+                def __exit__(self, *args):
+                    raise fault('injected Runner shutdown failure')
+            def require_control(ok, message):
+                if not ok:
+                    raise RuntimeError(message)
+            namespace = {'__name__': '__main__', 'require': require_control,
+                         'sys': SimpleNamespace(argv=['replay.py', str(native), str(destination)]),
+                         'Path': Path, 'json': json, 'asyncio': SimpleNamespace(Runner=FaultRunner),
+                         'LOOP': None, 'run': fake_run, 'network_attempts': []}
+            try:
+                exec(compile(ast.Module(body=[cli], type_ignores=[]), 'replay-cli-control', 'exec'), namespace)
+            except fault:
+                pass
+            else:
+                raise RuntimeError('Runner shutdown failure was swallowed')
+            failed = json.loads(destination.read_bytes())
+            if failed['passed'] is not False or failed.get('error', {}).get('type') != fault.__name__:
+                raise RuntimeError('Runner shutdown failure reported as success')
+    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases) + 12, 'Runner_shutdown_failure_controls': 2, 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))

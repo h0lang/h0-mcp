@@ -87,7 +87,6 @@ async def run(native, report):
     report['network_attempts'] = network_attempts
     report['reference_comparisons'] = sum(len(c['comparisons']) for c in report['contexts'])
     require(report['reference_comparisons'] == 48 and not network_attempts, 'Incomplete local replay')
-    report['passed'] = True
 
 
 if __name__ == '__main__':
@@ -97,6 +96,7 @@ if __name__ == '__main__':
         try:
             with asyncio.Runner(loop_factory=lambda: LOOP) as runner:
                 runner.run(run(Path(sys.argv[1]).resolve(strict=True), report))
+            report['passed'] = True
         except BaseException as error:
             report['error'] = {'type': type(error).__name__, 'message': str(error)}
             report['network_attempts'] = network_attempts

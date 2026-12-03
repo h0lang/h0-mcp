@@ -20,7 +20,7 @@ def need(value, message):
 
 
 def verify(report):
-    need(report['passed'] is True, 'Replay did not pass')
+    need(report['passed'] is True and 'error' not in report, 'Replay did not pass or recorded an error')
     need(report['versions'] == VERSIONS, 'Wrong SDK versions')
     need(isinstance(report['python'], str) and re.fullmatch(r'3\.12\.(0|[1-9][0-9]*)', report['python']) is not None and report['platform'] == 'Windows x64', 'Wrong Python wheel ABI or platform')
     need(type(report['native_bytes']) is int and report['native_bytes'] == 49152 and report['native_sha256'] == report['native_sha256_after'] == NATIVE_SHA, 'Wrong native image')
@@ -44,7 +44,7 @@ def verify(report):
             need(original['inputSchema'] == {'type': 'object', 'properties': {param: {'type': 'string'}}, 'required': [param]}, 'Wrong native input schema')
         for tool in converted:
             original = next(t for t in native if t['name'] == tool['function']['name'])
-            need(tool['type'] == 'function' and tool['function']['description'] == original['description'], 'Changed descriptor')
+            need(tool['type'] == 'function' and type(original['description']) is str and type(tool['function']['description']) is str and tool['function']['description'] == original['description'], 'Changed descriptor')
             param = PARAMETERS[original['name']]
             schema = tool['function']['parameters']
             need(schema == {'type': 'object', 'required': [param], 'properties': {param: {'description': '', 'title': param.title(), 'type': 'string'}}}, 'Wrong converted input schema')
