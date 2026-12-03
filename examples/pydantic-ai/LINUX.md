@@ -28,9 +28,12 @@ chmod +x h0-mcp-linux-x64
 .venv/bin/python -B verify_linux_results.py result-linux.json
 .venv/bin/python -B -O verify_linux_results.py result-linux.json
 .venv/bin/python -B test_verifier.py result-linux.json --verifier verify_linux_results.py
+.venv/bin/python -B test_linux_source.py
 ```
 
 The replay requires exactly 47,647 bytes and native SHA-256 `69d1e325ceaa4b49588b798302ba50594794fee0301a4a6ab43ca2e341fb9421` before executing the server. The package release is v0.1.1; its server identity version is 1.0.0. The unchanged shared session source requires SHA-256 `165457dbec7de907390bed3593a385a2ab49a4318411029c11c79653dcc7cca4`.
+
+The loader reads the shared source once, verifies those bytes, then compiles and executes exactly those bytes. It does not use a source loader that can reuse a Python bytecode cache. The source regression reproduces an ordinary same-size/same-timestamp cache collision and checks that the verified loader ignores the cached implementation. It performs no SDK or model calls.
 
 The standard-library verifier recomputes each expected output independently, requires the complete mode/session/input inventory, checks the native identity and fixed totals, and checks SDK disconnection/transport-close flags. Its checks stay active under Python `-O`. The regression command checks valid full/subset reports and rejects empty or incomplete inventories, matching-but-wrong outputs, the wrong native identity and enabled model requests, normally and with `-O`. The subset reports test verifier behavior; they are derived from the complete real run, not additional SDK executions. Keep installed libraries, sources, the native image and caches unchanged during this controlled replay; no protection against hostile concurrent replacement is claimed.
 

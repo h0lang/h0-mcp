@@ -1,5 +1,5 @@
 """Linux x64 platform guard using the unchanged published MCPToolset session."""
-import argparse,asyncio,hashlib,importlib.metadata,importlib.util,json,platform,sys
+import argparse,asyncio,hashlib,importlib.metadata,json,platform,sys,types
 from pathlib import Path
 
 sys.dont_write_bytecode=True
@@ -9,14 +9,20 @@ SESSION_SOURCE_SHA256='165457dbec7de907390bed3593a385a2ab49a4318411029c11c79653d
 def require(ok,message):
     if not ok:raise ValueError(message)
 
+def load_session_source(source):
+    content=source.read_bytes()
+    require(hashlib.sha256(content).hexdigest()==SESSION_SOURCE_SHA256,'Pinned shared session source changed')
+    published=types.ModuleType('h0_published_session')
+    published.__file__=str(source)
+    exec(compile(content,str(source),'exec'),published.__dict__)
+    return published
+
 async def run(binary,work):
     require(platform.system()=='Linux' and platform.machine()=='x86_64','Linux x64 required')
     with binary.open('rb') as stream:image=stream.read(47648)
     require(len(image)==47647 and hashlib.sha256(image).hexdigest()==NATIVE_SHA256,'Use the exact released Linux x64 image')
     source=Path(__file__).resolve().with_name('replay.py')
-    require(hashlib.sha256(source.read_bytes()).hexdigest()==SESSION_SOURCE_SHA256,'Pinned shared session source changed')
-    spec=importlib.util.spec_from_file_location('h0_published_session',source)
-    published=importlib.util.module_from_spec(spec);spec.loader.exec_module(published)
+    published=load_session_source(source)
     published.configure_work(work)
     from pydantic_ai import models
     versions={n:importlib.metadata.version(n) for n in ['pydantic-ai-slim','fastmcp-slim','mcp','mcp-types','pydantic']}
