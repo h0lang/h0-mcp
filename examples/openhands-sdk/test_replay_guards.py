@@ -1,0 +1,158 @@
+"""Standard-library guard regressions; no OpenHands SDK or native process runs."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+source = Path(sys.argv.pop(1)) if len(sys.argv) > 1 else Path(__file__).with_name("replay.py")
+spec = importlib.util.spec_from_file_location("replay_under_test", source)
+replay = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(replay)
+NAMES = ["h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"]
+
+
+class UnitExecutor:
+    pass
+
+
+class UnitDefinition:
+    def __init__(self, name):
+        self.name = name
+        self.executor = UnitExecutor()
+
+
+class InventoryTests(unittest.TestCase):
+    def validate(self, names):
+        return replay.validate_tool_inventory(
+            [UnitDefinition(name) for name in names], UnitDefinition, UnitExecutor)
+
+    def test_exact_inventory(self):
+        self.assertEqual(set(self.validate(NAMES)), set(NAMES))
+
+    def test_reordered_generator(self):
+        result = replay.validate_tool_inventory(
+            (UnitDefinition(name) for name in reversed(NAMES)), UnitDefinition, UnitExecutor)
+        self.assertEqual(list(result), list(reversed(NAMES)))
+
+    def test_extra_duplicate_each_name(self):
+        for name in NAMES:
+            with self.subTest(name=name), self.assertRaises(replay.ReplayError):
+                self.validate(NAMES + [name])
+
+    def test_same_length_duplicate(self):
+        with self.assertRaisesRegex(replay.ReplayError, "Duplicate"):
+            self.validate([NAMES[0], NAMES[0], NAMES[2], NAMES[3]])
+
+    def test_missing_and_unexpected_names(self):
+        for names in [[], NAMES[:-1], NAMES[:-1] + ["other"]]:
+            with self.subTest(names=names), self.assertRaises(replay.ReplayError):
+                self.validate(names)
+
+    def test_wrong_definition(self):
+        with self.assertRaises(replay.ReplayError):
+            replay.validate_tool_inventory([object()] * 4, UnitDefinition, UnitExecutor)
+
+    def test_wrong_executor(self):
+        values = [UnitDefinition(name) for name in NAMES]
+        values[-1].executor = object()
+        with self.assertRaises(replay.ReplayError):
+            replay.validate_tool_inventory(values, UnitDefinition, UnitExecutor)
+
+    def test_old_dictionary_would_accept_extra_definition(self):
+        values = [UnitDefinition(name) for name in NAMES + [NAMES[0]]]
+        self.assertEqual(set({tool.name: tool for tool in values}), set(NAMES))
+        with self.assertRaises(replay.ReplayError):
+            replay.validate_tool_inventory(values, UnitDefinition, UnitExecutor)
+
+
+class CancellationTests(unittest.TestCase):
+    def setUp(self):
+        self.original_handler = signal.getsignal(signal.SIGINT)
+        self.original_popen = subprocess.Popen
+
+    def tearDown(self):
+        signal.signal(signal.SIGINT, self.original_handler)
+        self.assertIs(subprocess.Popen, self.original_popen)
+
+    def test_callable_commit_ignores_late_callback_then_restores_handler(self):
+        with replay.native_observer(Path("unused.exe"), []) as state:
+            state["active"] = True
+            state["finalizing"] = True
+            callback = signal.getsignal(signal.SIGINT)
+            self.assertFalse(replay.commit_cancellation_decision(state, False))
+            callback(signal.SIGINT, None)
+            self.assertFalse(state["pending"])
+            self.assertEqual(state["deferred_sigint_count"], 0)
+        self.assertEqual(signal.getsignal(signal.SIGINT), self.original_handler)
+
+    def test_cancellation_before_commit_is_retained(self):
+        with replay.native_observer(Path("unused.exe"), []) as state:
+            state["active"] = True
+            callback = signal.getsignal(signal.SIGINT)
+            callback(signal.SIGINT, None)
+            self.assertTrue(replay.commit_cancellation_decision(state, False))
+            callback(signal.SIGINT, None)
+            self.assertTrue(state["pending"])
+            self.assertEqual(state["deferred_sigint_count"], 1)
+        self.assertEqual(signal.getsignal(signal.SIGINT), self.original_handler)
+
+    def test_cli_commit_keeps_terminal_ignore(self):
+        with replay.native_observer(Path("unused.exe"), []) as state:
+            state["active"] = True
+            self.assertFalse(replay.commit_cancellation_decision(state, True))
+            self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
+        self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
+
+    def test_uncommitted_observer_restores_handler(self):
+        with replay.native_observer(Path("unused.exe"), []):
+            pass
+        self.assertEqual(signal.getsignal(signal.SIGINT), self.original_handler)
+
+    def check_publication_callback(self, before_commit):
+        with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+            output = Path(folder)
+            proof = {"passed": True, "completed": True}
+            original_dumps = json.dumps
+            injected = []
+            with replay.native_observer(Path("unused.exe"), []) as state:
+                state["active"] = True
+                state["finalizing"] = True
+                callback = signal.getsignal(signal.SIGINT)
+
+                def during_serialization(value, *args, **kwargs):
+                    is_final = value.get("finalization_complete", False)
+                    if not injected and is_final != before_commit:
+                        injected.append(True)
+                        callback(signal.SIGINT, None)
+                    return original_dumps(value, *args, **kwargs)
+
+                with patch.object(replay.json, "dumps", during_serialization):
+                    cancelled = replay.publish_proof(output, proof, state, False)
+                actual = json.loads((output / "proof.json").read_text(encoding="utf-8"))
+                self.assertEqual(injected, [True])
+                self.assertEqual(cancelled, before_commit)
+                self.assertEqual(actual["passed"], not before_commit)
+                self.assertEqual(actual["completed"], not before_commit)
+                self.assertTrue(actual["cancellation_decision_committed"])
+                if before_commit:
+                    self.assertEqual(actual["error"]["type"], "KeyboardInterrupt")
+                else:
+                    self.assertNotIn("error", actual)
+            self.assertEqual(signal.getsignal(signal.SIGINT), self.original_handler)
+
+    def test_cancel_before_publication_commit_writes_failure(self):
+        self.check_publication_callback(True)
+
+    def test_callback_during_final_serialization_keeps_committed_outcome(self):
+        self.check_publication_callback(False)
+
+
+if __name__ == "__main__":
+    unittest.main()

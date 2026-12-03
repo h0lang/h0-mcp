@@ -102,3 +102,13 @@ The replay redirects its process-local runtime/profile/cache settings into the e
 - [h0-mcp release v0.1.1](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.1)
 
 This example is maintained in the H0 repository. It adds no vendor-specific code or server dependency to OpenHands.
+
+## Discovery and publication guards
+
+Discovery validates the original list length, the definition/executor types and unique names before constructing a name lookup. An extra duplicate cannot be hidden by dictionary replacement.
+
+Cancellation has one explicit commit point after the provisional proof writer closes and before final proof serialization. A pending SIGINT at that point produces a failed proof and a cancelled return. Signals received while serializing the committed final proof do not change that decision. CLI execution keeps SIGINT ignored for terminal shutdown; a direct callable invocation restores the caller's previous handler when its observer exits. The committed proof describes that replay decision, not the surrounding caller's later work or signals.
+
+Run `python -B test_replay_guards.py` and `python -O -B test_replay_guards.py` from this directory for 14 standard-library guard tests. They use explicit unit doubles for tool definitions/executors, invoke the registered Python signal callback directly, and exercise real provisional/final proof files in a managed temporary directory. They do not import OpenHands, send operating-system signals, launch native children or run a model. Set TEMP and TMP to your chosen task-local directory before running them.
+
+The 18-reference native SDK run described above predates this guard revision; its source was [a395b17](https://github.com/h0lang/h0-mcp/tree/a395b17c7f168c9fec3347ee893387b7d07f92d6/examples/openhands-sdk). The guard revision was checked independently with these unit regressions, without repeating the native SDK replay. Repository native and merge-snapshot CI test the server; they do not execute this OpenHands example. This distinction must remain explicit when reporting the current example's verification scope.

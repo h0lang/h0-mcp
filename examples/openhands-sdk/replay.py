@@ -35,9 +35,11 @@ def native_observer(native, children):
     original_popen = subprocess.Popen
     original_sigint = signal.getsignal(signal.SIGINT)
     state = {"creating": 0, "active": False, "finalizing": False, "pending": False,
-             "sealed": False, "deferred_sigint_count": 0}
+             "sealed": False, "terminal_shutdown": False, "deferred_sigint_count": 0}
 
     def on_sigint(signum, frame):
+        if state["sealed"]:
+            return
         state["pending"] = True
         state["deferred_sigint_count"] += 1
         if not (state["creating"] or state["active"] or state["finalizing"]):
@@ -63,7 +65,7 @@ def native_observer(native, children):
         yield state
     finally:
         subprocess.Popen = original_popen
-        signal.signal(signal.SIGINT, signal.SIG_IGN if state["sealed"] else original_sigint)
+        signal.signal(signal.SIGINT, signal.SIG_IGN if state["sealed"] and state["terminal_shutdown"] else original_sigint)
 
 
 @contextmanager
@@ -170,6 +172,64 @@ def observe_cycle(children, cycles, checks, grace_seconds=10):
             require(verified, "Owned native child lifecycle verification failed")
 
 
+def validate_tool_inventory(discovered, definition_type, executor_type):
+    discovered = list(discovered)
+    expected = {"h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"}
+    require(len(discovered) == len(expected), "Unexpected discovered tool count")
+    require(all(isinstance(tool, definition_type) and
+                isinstance(tool.executor, executor_type) for tool in discovered),
+            "Expected the real OpenHands tool and executor types")
+    names = [tool.name for tool in discovered]
+    require(len(set(names)) == len(names), "Duplicate discovered tool name")
+    require(set(names) == expected, "Unexpected discovered tool inventory")
+    return dict(zip(names, discovered))
+
+
+def commit_cancellation_decision(observer, terminal_shutdown):
+    # This is the cancellation cutoff for both the proof and return path.
+    # Later signals are ignored until the observer restores the caller's handler.
+    if terminal_shutdown:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    observer["terminal_shutdown"] = terminal_shutdown
+    observer["sealed"] = True
+    return observer["pending"]
+
+
+def publish_proof(output, proof, observer, terminal_shutdown):
+    interrupted = False
+    proof_descriptor = None
+    try:
+        with (output / "proof.json").open("xb") as evidence:
+            proof_descriptor = os.dup(evidence.fileno())
+            provisional = dict(proof, passed=False, completed=False)
+            evidence.write((json.dumps(provisional, indent=2) + "\n").encode("utf-8"))
+            evidence.flush()
+        # The owned CLI commits its terminal decision after the first writer closes.
+        # The duplicate descriptor retains the newly created file without reopening its path.
+        if commit_cancellation_decision(observer, terminal_shutdown):
+            interrupted = True
+            proof["completed"] = False
+            proof["passed"] = False
+            proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
+        proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
+        proof["terminal_shutdown_sigint_sealed"] = observer["sealed"] and terminal_shutdown
+        proof["cancellation_decision_committed"] = observer["sealed"]
+        proof["finalization_complete"] = True
+        data = (json.dumps(proof, indent=2) + "\n").encode("utf-8")
+        os.lseek(proof_descriptor, 0, os.SEEK_SET)
+        remaining = memoryview(data)
+        while remaining:
+            count = os.write(proof_descriptor, remaining)
+            require(count > 0, "Proof publication failed")
+            remaining = remaining[count:]
+        os.ftruncate(proof_descriptor, len(data))
+        os.fsync(proof_descriptor)
+    finally:
+        if proof_descriptor is not None:
+            os.close(proof_descriptor)
+    return interrupted
+
+
 def main(terminal_shutdown=False):
     parser = argparse.ArgumentParser(prog="replay.py", description=__doc__)
     parser.add_argument("--server", required=True, type=Path)
@@ -250,12 +310,8 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                 with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
                                       transport="stdio", cwd=str(output))}, timeout=20) as client:
                     check_cancelled(observer)
-                    tools = {tool.name: tool for tool in client.tools}
-                    require(set(tools) == {"h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"},
-                            "Unexpected discovered tool inventory")
-                    require(all(isinstance(tool, MCPToolDefinition) and
-                                isinstance(tool.executor, MCPToolExecutor) for tool in tools.values()),
-                            "Expected the real OpenHands tool and executor types")
+                    tools = validate_tool_inventory(client.tools, MCPToolDefinition,
+                                                    MCPToolExecutor)
                     proof["discoveries"].append({"cycle": cycle, "tools": sorted(tools),
                         "schemas": {name: tool.to_openai_tool() for name, tool in tools.items()}})
                     for value, b64, digest in vectors[:1] if args.negative else vectors:
@@ -325,39 +381,8 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
             proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
             proof["completed"] = completed
             proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
-        proof_descriptor = None
-        try:
-            with (output / "proof.json").open("xb") as evidence:
-                proof_descriptor = os.dup(evidence.fileno())
-                provisional = dict(proof, passed=False, completed=False)
-                evidence.write((json.dumps(provisional, indent=2) + "\n").encode("utf-8"))
-                evidence.flush()
-            # The owned CLI commits its terminal decision after the first writer closes.
-            # The duplicate descriptor retains the newly created file without reopening its path.
-            if terminal_shutdown:
-                signal.signal(signal.SIGINT, signal.SIG_IGN)
-                observer["sealed"] = True
-            if observer["pending"]:
-                interrupted = True
-                proof["completed"] = False
-                proof["passed"] = False
-                proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
-            proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
-            proof["terminal_shutdown_sigint_sealed"] = observer["sealed"]
-            proof["finalization_complete"] = True
-            data = (json.dumps(proof, indent=2) + "\n").encode("utf-8")
-            os.lseek(proof_descriptor, 0, os.SEEK_SET)
-            remaining = memoryview(data)
-            while remaining:
-                count = os.write(proof_descriptor, remaining)
-                require(count > 0, "Proof publication failed")
-                remaining = remaining[count:]
-            os.ftruncate(proof_descriptor, len(data))
-            os.fsync(proof_descriptor)
-        finally:
-            if proof_descriptor is not None:
-                os.close(proof_descriptor)
-    if interrupted or observer["pending"]:
+        interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
+    if interrupted:
         raise KeyboardInterrupt
     if failure:
         raise ReplayError(proof["error"]["message"])
