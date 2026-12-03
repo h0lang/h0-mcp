@@ -12,6 +12,15 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "--h0-owned-report-bytes" {
+		json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"passed": true, "comparisons": make([]int, 24), "ping_checks": 12,
+			"sessions": []map[string]any{{"native_exited": true, "native_exit_code": 0}, {"native_exited": true, "native_exit_code": 0}},
+			"unicode":  "한글 😀",
+		})
+		os.Exit(0)
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "--h0-owned-native-exit-wrapper" {
 		native := os.Getenv("H0_REPLAY_TEST_NATIVE_WRAPPER")
 		if native == "" {
@@ -411,9 +420,11 @@ func TestReportUsesExclusiveVerifiedStream(t *testing.T) {
 	script := `
 $ErrorActionPreference = 'Stop'
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $env:H0_REPORT_SOURCE 'replay.ps1'), [ref]$null, [ref]$null)
-$function = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Write-ProtectedReplayReport' }, $true)
-if ($null -eq $function) { throw 'Report function missing' }
-Invoke-Expression $function.Extent.Text
+foreach ($name in @('Read-ReplayProcessBytes','Write-ProtectedReplayReport')) {
+    $function = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+    if ($null -eq $function) { throw 'Report function missing' }
+    Invoke-Expression $function.Extent.Text
+}
 $report = Join-Path $env:H0_REPORT_TEST 'report.json'
 $target = Join-Path $env:H0_REPORT_TEST 'owned-target.json'
 [IO.File]::WriteAllText($target, 'preserve owned target')
@@ -426,6 +437,13 @@ $rejected = $false
 try { Write-ProtectedReplayReport $report { throw 'Existing report producer ran' } local @{} } catch { $rejected = $true }
 if (-not $rejected -or [IO.File]::ReadAllText($target) -ne 'preserve owned target') { throw 'Existing linked report was modified' }
 Remove-Item -LiteralPath $report
+$originalEncoding = [Console]::OutputEncoding
+try {
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(949)
+$legacy = (& $env:H0_REPORT_HELPER '--h0-owned-report-bytes') -join [Environment]::NewLine
+$corrupted = $true
+try { $corrupted = (($legacy | ConvertFrom-Json).unicode -ne '한글 😀') } catch {}
+if (-not $corrupted) { throw 'Legacy encoding negative control did not reproduce corruption' }
 $blocked = 0
 $output = @(Write-ProtectedReplayReport $report {
     foreach ($action in @(
@@ -434,23 +452,88 @@ $output = @(Write-ProtectedReplayReport $report {
         { [IO.File]::Move($report, $report + '.moved') }
     )) { try { & $action } catch { $script:blocked++ } }
     if ($script:blocked -ne 3) { throw 'Concurrent report substitution was possible' }
-    @{ passed = $true; comparisons = @(1..24); ping_checks = 12; sessions = @(@{native_exited=$true;native_exit_code=0},@{native_exited=$true;native_exit_code=0}) } | ConvertTo-Json -Compress -Depth 4
+    Read-ReplayProcessBytes $env:H0_REPORT_HELPER @('--h0-owned-report-bytes')
 } local @{})
 if ($output.Count -ne 3 -or $output[0] -ne 'H0_GO_REPLAY_REPORT_BEGIN' -or $output[2] -ne 'H0_GO_REPLAY_REPORT_END') { throw 'Unexpected frame' }
 $frame = $output[1] | ConvertFrom-Json
 $bytes = [Convert]::FromBase64String($frame.result_utf8_base64)
+if (([Text.UTF8Encoding]::new($false,$true).GetString($bytes) | ConvertFrom-Json).unicode -ne '한글 😀') { throw 'Raw byte capture corrupted Unicode under CP949' }
 if ([Text.Encoding]::UTF8.GetString($bytes) -ne [IO.File]::ReadAllText($report)) { throw 'Published bytes differ from protected report' }
 if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() -ne $frame.result_sha256) { throw 'Frame checksum mismatch' }
 # The retained convenience file is deliberately no longer protected after return.
 [IO.File]::Move($report, $report + '.after')
+if ([Console]::OutputEncoding.CodePage -ne 949) { throw 'Report capture changed caller console encoding' }
+} finally { [Console]::OutputEncoding = $originalEncoding }
 `
 	command := exec.Command("pwsh", "-NoProfile", "-Command", script)
 	source, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	command.Env = append(os.Environ(), "H0_REPORT_SOURCE="+source, "H0_REPORT_TEST="+directory)
+	command.Env = append(os.Environ(), "H0_REPORT_SOURCE="+source, "H0_REPORT_TEST="+directory, "H0_REPORT_HELPER="+os.Args[0])
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("report regression: %v\n%s", err, output)
+	}
+}
+
+func TestFreshDirectoriesRejectExistingJunctions(t *testing.T) {
+	directory := t.TempDir()
+	script := `
+$ErrorActionPreference = 'Stop'
+$source = Get-Content -LiteralPath (Join-Path $env:H0_FRESH_SOURCE 'replay.ps1') -Raw -Encoding utf8
+$ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
+$resolver = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DestinationOnD' }, $true)
+Invoke-Expression $resolver.Extent.Text
+$start = $source.IndexOf('# Native calls are defined')
+$end = $source.IndexOf('$CacheRoot = Resolve-DestinationOnD $CacheRoot')
+Invoke-Expression $source.Substring($start, $end - $start)
+# The prefix contains the native definitions and anchoring functions; the
+# existing caller destination has already been checked by the public resolver.
+$parent = Open-AnchoredPath $env:H0_FRESH_TEST $true
+try {
+    $target = Join-Path $parent 'existing-tree'
+    New-Item -ItemType Directory -Path $target | Out-Null
+    $marker = Join-Path $target 'preserve.txt'
+    [IO.File]::WriteAllText($marker, 'existing cache preserved')
+    foreach ($name in @('module-cache','build-cache','gopath')) {
+        $alias = Join-Path $parent $name
+        New-Item -ItemType Junction -Path $alias -Target $target | Out-Null
+        # Reproduce the previous cache-child setup following the existing tree.
+        $old = New-AnchoredDirectoryOnD $alias
+        if ($old -ine $target) { throw 'Old same-drive reuse negative control did not reproduce' }
+        $rejected = $false
+        try { New-FreshAnchoredDirectoryOnD $parent $name | Out-Null } catch { $rejected = $true }
+        if (-not $rejected -or [IO.File]::ReadAllText($marker) -ne 'existing cache preserved') { throw 'Existing junction cache was reused' }
+        Remove-Item -LiteralPath $alias
+    }
+    $missingTarget = Join-Path $parent 'must-not-be-created'
+    $dangling = Join-Path $parent 'dangling'
+    $null = [IO.Directory]::CreateDirectory($missingTarget)
+    New-Item -ItemType Junction -Path $dangling -Target $missingTarget | Out-Null
+    [IO.Directory]::Delete($missingTarget)
+    $rejected = $false
+    try { New-FreshAnchoredDirectoryOnD $parent 'dangling' | Out-Null } catch { $rejected = $true }
+    if (-not $rejected -or (Test-Path -LiteralPath $missingTarget)) { throw 'Dangling junction target was created' }
+    Remove-Item -LiteralPath $dangling
+    $rejected = $false
+    try { New-FreshAnchoredDirectoryOnD $parent 'existing-tree' | Out-Null } catch { $rejected = $true }
+    if (-not $rejected) { throw 'Existing ordinary directory was reused' }
+    $fresh = New-FreshAnchoredDirectoryOnD $parent 'fresh'
+    [IO.File]::WriteAllText((Join-Path $fresh 'owned.txt'), 'fresh child writable')
+    $renameBlocked = $false
+    try { [IO.Directory]::Move($fresh, $fresh + '-moved') } catch { $renameBlocked = $true }
+    if (-not $renameBlocked) { throw 'Fresh directory was not locked atomically' }
+} finally {
+    for ($index = $pathHandles.Count - 1; $index -ge 0; $index--) { $null = $restoreNative::Close($pathHandles[$index]) }
+}
+`
+	source, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("pwsh", "-NoProfile", "-Command", script)
+	command.Env = append(os.Environ(), "H0_FRESH_SOURCE="+source, "H0_FRESH_TEST="+directory)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("fresh directory regression: %v\n%s", err, output)
 	}
 }

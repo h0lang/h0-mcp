@@ -6,13 +6,34 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if (-not $IsWindows -or [IntPtr]::Size -ne 8) { throw '64-bit Windows PowerShell is required' }
+function Read-ReplayProcessBytes([string]$Executable, [string[]]$Arguments) {
+    $start = [Diagnostics.ProcessStartInfo]::new($Executable)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false, $true)
+    foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $start
+    $output = [IO.MemoryStream]::new()
+    try {
+        if (-not $process.Start()) { throw 'Replay process did not start' }
+        $errors = $process.StandardError.ReadToEndAsync()
+        $process.StandardOutput.BaseStream.CopyTo($output)
+        $process.WaitForExit()
+        $diagnostic = $errors.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) { throw "Native replay failed: $diagnostic" }
+        return ,$output.ToArray()
+    } finally { $output.Dispose(); $process.Dispose() }
+}
 function Write-ProtectedReplayReport([string]$Path, [scriptblock]$Produce, [string]$Revision, [hashtable]$SourceHashes) {
     # CreateNew refuses existing files, hard links and reparse points. The caller
     # holds every containing directory; the stream denies write/delete sharing.
     $stream = [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
     try {
-        $json = (& $Produce) -join "`n"
-        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+        [byte[]]$bytes = & $Produce
         $stream.Write($bytes, 0, $bytes.Length)
         $stream.Flush($true)
         $stream.Position = 0
@@ -23,7 +44,7 @@ function Write-ProtectedReplayReport([string]$Path, [scriptblock]$Produce, [stri
             if ($read -eq 0) { throw 'Report read ended early' }
             $offset += $read
         }
-        $result = [Text.Encoding]::UTF8.GetString($verified) | ConvertFrom-Json
+        $result = [Text.UTF8Encoding]::new($false, $true).GetString($verified) | ConvertFrom-Json
         if (-not $result.passed -or @($result.comparisons).Count -ne 24 -or $result.ping_checks -ne 12 -or @($result.sessions).Count -ne 2) { throw 'Replay result counts mismatch' }
         foreach ($session in $result.sessions) {
             if (-not $session.native_exited -or $session.native_exit_code -ne 0) { throw 'Native child exit was not verified' }
@@ -65,8 +86,8 @@ $assemblyName = [Reflection.AssemblyName]::new('H0GoEnvironment' + [guid]::NewGu
 $assembly = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($assemblyName, [Reflection.Emit.AssemblyBuilderAccess]::Run)
 $module = $assembly.DefineDynamicModule('Native')
 $typeBuilder = $module.DefineType('EnvironmentRestore', [Reflection.TypeAttributes]::Public -bor [Reflection.TypeAttributes]::Abstract -bor [Reflection.TypeAttributes]::Sealed)
-function Add-NativeMethod([string]$Name, [string]$Entry, [type]$Return, [type[]]$Parameters) {
-    $method = $typeBuilder.DefinePInvokeMethod($Name, 'kernel32.dll', $Entry, [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl, [Reflection.CallingConventions]::Standard, $Return, $Parameters, [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+function Add-NativeMethod([string]$Name, [string]$Entry, [type]$Return, [type[]]$Parameters, [string]$Library = 'kernel32.dll') {
+    $method = $typeBuilder.DefinePInvokeMethod($Name, $Library, $Entry, [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl, [Reflection.CallingConventions]::Standard, $Return, $Parameters, [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
     $method.SetImplementationFlags($method.GetMethodImplementationFlags() -bor [Reflection.MethodImplAttributes]::PreserveSig)
 }
 Add-NativeMethod 'Set' 'SetEnvironmentVariableW' ([bool]) ([type[]]@([string], [string]))
@@ -74,6 +95,7 @@ Add-NativeMethod 'Open' 'CreateFileW' ([IntPtr]) ([type[]]@([string], [uint32], 
 Add-NativeMethod 'Close' 'CloseHandle' ([bool]) ([type[]]@([IntPtr]))
 Add-NativeMethod 'Info' 'GetFileInformationByHandleEx' ([bool]) ([type[]]@([IntPtr], [uint32], [IntPtr], [uint32]))
 Add-NativeMethod 'FinalName' 'GetFinalPathNameByHandleW' ([uint32]) ([type[]]@([IntPtr], [Text.StringBuilder], [uint32], [uint32]))
+Add-NativeMethod 'CreateDirectory' 'NtCreateFile' ([int32]) ([type[]]@([IntPtr].MakeByRefType(), [uint32], [IntPtr], [IntPtr], [IntPtr], [uint32], [uint32], [uint32], [uint32], [IntPtr], [uint32])) 'ntdll.dll'
 $restoreNative = $typeBuilder.CreateType()
 $pathHandles = [Collections.Generic.List[IntPtr]]::new()
 function Open-AnchoredPath([string]$Path, [bool]$Directory) {
@@ -83,6 +105,9 @@ function Open-AnchoredPath([string]$Path, [bool]$Directory) {
     if (-not $nativePath.StartsWith('\\?\')) { $nativePath = '\\?\' + [IO.Path]::GetFullPath($nativePath) }
     $handle = $restoreNative::Open($nativePath, [uint32]2147483648, [uint32]1, [IntPtr]::Zero, [uint32]3, $flags, [IntPtr]::Zero)
     if ($handle.ToInt64() -eq -1) { throw "Could not anchor path: $Path" }
+    return Confirm-AnchoredHandle $Path $handle $Directory
+}
+function Confirm-AnchoredHandle([string]$Path, [IntPtr]$handle, [bool]$Directory) {
     $buffer = [IntPtr]::Zero
     try {
         $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal(8)
@@ -118,6 +143,41 @@ function New-AnchoredDirectoryOnD([string]$Path) {
     }
     return $current
 }
+function New-FreshAnchoredDirectoryOnD([string]$Parent, [string]$Name) {
+    if ($Name -notmatch '^[a-z0-9-]+$') { throw 'Invalid fresh directory name' }
+    $full = [IO.Path]::GetFullPath((Join-Path $Parent $Name))
+    if ([IO.Path]::GetPathRoot($full) -ine 'D:\') { throw 'Fresh directory must stay on D:' }
+    # NtCreateFile FILE_CREATE atomically creates and returns the locked directory.
+    # Every ancestor is already held. Existing directories and reparse points fail.
+    $nativeName = '\??\' + $full
+    $length = [Text.Encoding]::Unicode.GetByteCount($nativeName)
+    if ($length -gt 65532) { throw 'Fresh directory name is too long' }
+    $text = [Runtime.InteropServices.Marshal]::StringToHGlobalUni($nativeName)
+    $unicode = [Runtime.InteropServices.Marshal]::AllocHGlobal(16)
+    $attributes = [Runtime.InteropServices.Marshal]::AllocHGlobal(48)
+    $statusBlock = [Runtime.InteropServices.Marshal]::AllocHGlobal(16)
+    try {
+        foreach ($buffer in @(@($unicode,16), @($attributes,48), @($statusBlock,16))) {
+            for ($offset = 0; $offset -lt $buffer[1]; $offset++) { [Runtime.InteropServices.Marshal]::WriteByte($buffer[0], $offset, 0) }
+        }
+        [Runtime.InteropServices.Marshal]::WriteInt16($unicode, 0, [int16]($(if ($length -gt 32767) { $length - 65536 } else { $length })))
+        [Runtime.InteropServices.Marshal]::WriteInt16($unicode, 2, [int16]($(if ($length + 2 -gt 32767) { $length + 2 - 65536 } else { $length + 2 })))
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($unicode, 8, $text)
+        [Runtime.InteropServices.Marshal]::WriteInt32($attributes, 0, 48)
+        [Runtime.InteropServices.Marshal]::WriteIntPtr($attributes, 16, $unicode)
+        [Runtime.InteropServices.Marshal]::WriteInt32($attributes, 24, 64)
+        $handle = [IntPtr]::Zero
+        $status = $restoreNative::CreateDirectory([ref]$handle, [uint32]1179785, $attributes, $statusBlock, [IntPtr]::Zero, [uint32]16, [uint32]1, [uint32]2, [uint32]2097185, [IntPtr]::Zero, [uint32]0)
+        if ($status -lt 0) { throw "Exclusive fresh directory creation failed: $full ($status)" }
+        if ([Runtime.InteropServices.Marshal]::ReadIntPtr($statusBlock, 8).ToInt64() -ne 2) {
+            $null = $restoreNative::Close($handle)
+            throw 'Fresh directory was not newly created'
+        }
+        return Confirm-AnchoredHandle $full $handle $true
+    } finally {
+        foreach ($buffer in @($statusBlock, $attributes, $unicode, $text)) { [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer) }
+    }
+}
 $CacheRoot = Resolve-DestinationOnD $CacheRoot
 $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
@@ -125,13 +185,13 @@ if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary
 if ((Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash -ine '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1') { throw 'Native binary SHA-256 mismatch' }
 try {
 $cache = New-AnchoredDirectoryOnD $CacheRoot
-$work = New-AnchoredDirectoryOnD (Join-Path $cache ([guid]::NewGuid().ToString('N')))
-$temporary = New-AnchoredDirectoryOnD (Join-Path $work 'tmp')
-$moduleCache = New-AnchoredDirectoryOnD (Join-Path $work 'module-cache')
-$buildCache = New-AnchoredDirectoryOnD (Join-Path $work 'build-cache')
-$goPath = New-AnchoredDirectoryOnD (Join-Path $work 'gopath')
-$appData = New-AnchoredDirectoryOnD (Join-Path $work 'user-config')
-$localAppData = New-AnchoredDirectoryOnD (Join-Path $work 'user-local')
+$work = New-FreshAnchoredDirectoryOnD $cache ([guid]::NewGuid().ToString('N'))
+$temporary = New-FreshAnchoredDirectoryOnD $work 'tmp'
+$moduleCache = New-FreshAnchoredDirectoryOnD $work 'module-cache'
+$buildCache = New-FreshAnchoredDirectoryOnD $work 'build-cache'
+$goPath = New-FreshAnchoredDirectoryOnD $work 'gopath'
+$appData = New-FreshAnchoredDirectoryOnD $work 'user-config'
+$localAppData = New-FreshAnchoredDirectoryOnD $work 'user-local'
 $referenceGoEnvironment = [ordered]@{
     GOOS = 'windows'; GOARCH = 'amd64'; GOAMD64 = 'v1'; CGO_ENABLED = '0'
     GOEXPERIMENT = ''; GODEBUG = ''; GOROOT = ''; GOFIPS140 = 'off'
@@ -199,8 +259,7 @@ $locationPushed = $true
         $sourceHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     Write-ProtectedReplayReport $resultFile {
-        & $executable $binaryPath
-        if ($LASTEXITCODE -ne 0) { throw 'Native replay failed' }
+        Read-ReplayProcessBytes $executable @($binaryPath)
     } $SourceRevision $sourceHashes
     Write-Output "Replay passed: 24 reference comparisons, 12 pings, 2 native sessions. Result: $resultFile"
 } finally {
