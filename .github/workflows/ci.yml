@@ -100,12 +100,19 @@ jobs:
           $env:GOCACHE = Join-Path $cacheRoot 'build-cache'
           $env:GOPATH = Join-Path $cacheRoot 'gopath'
           $env:GOENV = 'off'
-          $env:GOTELEMETRY = 'off'
+            $env:APPDATA = Join-Path $cacheRoot 'user-config'
+            $env:LOCALAPPDATA = Join-Path $cacheRoot 'user-local'
+            Remove-Item -LiteralPath Env:TEST_TELEMETRY_DIR -ErrorAction SilentlyContinue
+            $env:GOWORK = 'off'
+            $env:GOFLAGS = ''
+            $env:GO111MODULE = 'on'
           $env:GOSUMDB = 'sum.golang.org'
-          foreach ($path in @($cacheRoot, $env:TEMP, $env:GOMODCACHE, $env:GOCACHE, $env:GOPATH)) {
+            foreach ($path in @($cacheRoot, $env:TEMP, $env:GOMODCACHE, $env:GOCACHE, $env:GOPATH, $env:APPDATA, $env:LOCALAPPDATA)) {
             New-Item -ItemType Directory -Path $path -Force | Out-Null
           }
           $env:GOTOOLCHAIN = 'go1.27.4'
+            & go telemetry off
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated Go toolchain telemetry setup failed' }
           $toolchainOutput = & go env GOROOT
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Go toolchain setup failed' }
           $env:PATH = (Join-Path ($toolchainOutput.Trim()) 'bin') + ';' + $env:PATH

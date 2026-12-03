@@ -28,7 +28,7 @@ Before the replay, `replay.ps1` runs the permanent Windows regression tests. The
 
 The 49,152-byte measurement applies only to the native H0 server. Go, its SDK dependencies and the compiled replay client are separate. This archive includes source and a recorded result, not either executable.
 
-The launcher disables Go workspace selection, clears inherited Go build flags and enables module mode before invoking Go. It restores the caller's original temporary/Go environment values and unset state on success or failure. Dependency selection therefore uses this replay module rather than an enclosing workspace or inherited `-modfile`/`-overlay` flags. This is a controlled replay environment, not a claim of protection against hostile modifications to the installed toolchain or module-cache contents.
+The launcher disables Go workspace selection, clears inherited Go build flags and enables module mode before invoking Go. It redirects Windows user configuration and local application data to fresh D: directories, clears an inherited telemetry-directory override and uses `go telemetry off` against that isolated configuration. It verifies Go's actual telemetry mode and directory, then restores the caller's original environment values and unset state on success or failure. Dependency selection therefore uses this replay module rather than an enclosing workspace or inherited `-modfile`/`-overlay` flags. This is a controlled replay environment, not a claim of protection against hostile modifications to the installed toolchain or module-cache contents.
 
 ## Files and provenance
 

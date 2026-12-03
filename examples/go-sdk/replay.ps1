@@ -35,8 +35,10 @@ $temporary = Resolve-DestinationOnD (Join-Path $work 'tmp')
 $moduleCache = Resolve-DestinationOnD (Join-Path $cache 'module-cache')
 $buildCache = Resolve-DestinationOnD (Join-Path $cache 'build-cache')
 $goPath = Resolve-DestinationOnD (Join-Path $cache 'gopath')
-$null = New-Item -ItemType Directory -Force -Path $cache, $work, $temporary, $moduleCache, $buildCache, $goPath
-$environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY')
+$appData = Resolve-DestinationOnD (Join-Path $work 'user-config')
+$localAppData = Resolve-DestinationOnD (Join-Path $work 'user-local')
+$null = New-Item -ItemType Directory -Force -Path $cache, $work, $temporary, $moduleCache, $buildCache, $goPath, $appData, $localAppData
+$environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY', 'APPDATA', 'LOCALAPPDATA', 'TEST_TELEMETRY_DIR')
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 $locationPushed = $false
@@ -52,9 +54,19 @@ $env:GOWORK = 'off'
 $env:GOFLAGS = ''
 $env:GO111MODULE = 'on'
 $env:GOTOOLCHAIN = 'local'
-$env:GOTELEMETRY = 'off'
+$env:APPDATA = $appData
+$env:LOCALAPPDATA = $localAppData
+Remove-Item -LiteralPath Env:TEST_TELEMETRY_DIR -ErrorAction SilentlyContinue
 Push-Location -LiteralPath $PSScriptRoot
 $locationPushed = $true
+    & $go telemetry off
+    if ($LASTEXITCODE -ne 0) { throw 'Go telemetry configuration failed' }
+    $telemetryDirectory = & $go env GOTELEMETRYDIR
+    if ($LASTEXITCODE -ne 0) { throw 'Go telemetry directory lookup failed' }
+    $null = Resolve-DestinationOnD $telemetryDirectory
+    $telemetryMode = & $go telemetry
+    if ($LASTEXITCODE -ne 0 -or $telemetryMode -ne 'off') { throw 'Go telemetry was not disabled in isolated configuration' }
+    Write-Output "Go telemetry isolated: off; directory: $telemetryDirectory"
     & $go version
     if ($LASTEXITCODE -ne 0) { throw 'go version failed' }
     & $go mod download
