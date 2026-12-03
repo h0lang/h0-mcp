@@ -1,3 +1,4 @@
+#requires -Version 7.4
 param(
     [Parameter(Mandatory = $true)][string]$Binary,
     [string]$CacheRoot = 'D:\h0-go-sdk-replay-cache'
@@ -38,6 +39,15 @@ $goPath = Resolve-DestinationOnD (Join-Path $cache 'gopath')
 $appData = Resolve-DestinationOnD (Join-Path $work 'user-config')
 $localAppData = Resolve-DestinationOnD (Join-Path $work 'user-local')
 $null = New-Item -ItemType Directory -Force -Path $cache, $work, $temporary, $moduleCache, $buildCache, $goPath, $appData, $localAppData
+# Define a two-string Win32 call entirely in memory. Unlike the .NET 8
+# convenience API, it preserves a present value that is explicitly empty.
+$assemblyName = [Reflection.AssemblyName]::new('H0GoEnvironment' + [guid]::NewGuid().ToString('N'))
+$assembly = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($assemblyName, [Reflection.Emit.AssemblyBuilderAccess]::Run)
+$module = $assembly.DefineDynamicModule('Native')
+$typeBuilder = $module.DefineType('EnvironmentRestore', [Reflection.TypeAttributes]::Public -bor [Reflection.TypeAttributes]::Abstract -bor [Reflection.TypeAttributes]::Sealed)
+$method = $typeBuilder.DefinePInvokeMethod('Set', 'kernel32.dll', 'SetEnvironmentVariableW', [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl, [Reflection.CallingConventions]::Standard, [bool], [type[]]@([string], [string]), [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+$method.SetImplementationFlags($method.GetMethodImplementationFlags() -bor [Reflection.MethodImplAttributes]::PreserveSig)
+$restoreNative = $typeBuilder.CreateType()
 $environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY', 'APPDATA', 'LOCALAPPDATA', 'TEST_TELEMETRY_DIR')
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
@@ -94,7 +104,7 @@ $locationPushed = $true
     } finally {
         foreach ($name in $environmentNames) {
             if ($null -eq $savedEnvironment[$name]) { Remove-Item -LiteralPath ("Env:" + $name) -ErrorAction SilentlyContinue }
-            else { [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process') }
+            elseif (-not $restoreNative::Set($name, [string]$savedEnvironment[$name])) { throw "Could not restore caller environment variable: $name" }
         }
     }
 }

@@ -12,7 +12,7 @@ Merkle-root and C ABI layout tools were discovered only. LocalAGI's agent lifecy
 
 ## Run on Windows
 
-Install Go 1.27.4 and PowerShell 7, then extract this archive to a directory on D:. The module declares Go 1.26.0 as its minimum; this replay was executed using 1.27.4. The first build needs network access for the pinned Go modules. No model, model key or paid API is used.
+Install Go 1.27.4 and PowerShell 7.4 or later, then extract this archive to a directory on D:. The replay was tested on PowerShell 7.4.22/.NET 8.0.33 and PowerShell 7.6.9/.NET 10.0.14; older PowerShell releases were not validated. The script restores present environment values through the Windows API, preserving explicit empty strings on those runtimes. Its tiny native-call type is generated entirely in memory without an additional compiler or package. The module declares Go 1.26.0 as its minimum; this replay was executed using 1.27.4. The first build needs network access for the pinned Go modules. No model, model key or paid API is used.
 
 Download `h0-mcp-windows-x64.exe` from the [public release](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.1). The script verifies its exact size and SHA-256 before running it.
 
