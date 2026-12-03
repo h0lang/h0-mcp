@@ -49,7 +49,8 @@ if __name__ == '__main__':
         cases.extend([(base + ['inputSchema'], {}),
             (base + ['inputSchema', 'required'], []),
             (base + ['inputSchema', 'properties', required, 'type'], 'number')])
-        converted_base = ['contexts', 0, 'converted_tools', index, 'function', 'parameters']
+        converted_index = next(i for i, tool in enumerate(baseline['contexts'][0]['converted_tools']) if tool['function']['name'] == original['name'])
+        converted_base = ['contexts', 0, 'converted_tools', converted_index, 'function', 'parameters']
         cases.extend([(converted_base + ['required'], []),
             (converted_base + ['properties', required, 'type'], 'number')])
     for path, value in cases:

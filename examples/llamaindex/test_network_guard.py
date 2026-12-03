@@ -1,13 +1,13 @@
 """Exercise the real CPython APIs; the audit hook rejects before lookup/connect."""
 import json
 import socket
-import replay
 
 def require(value, message):
     if not value:
         raise RuntimeError(message)
 
 if __name__ == '__main__':
+    import replay
     initial = len(replay.network_attempts)
     require(initial == 0, 'Unexpected network attempt during SDK import')
     checks = []
