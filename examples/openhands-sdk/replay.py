@@ -22,6 +22,52 @@ def require(ok, message):
         raise ReplayError(message)
 
 
+@contextmanager
+def staged_executable(output, verified_bytes, verified_digest):
+    require(os.name == "nt", "This replay requires Windows")
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel.CreateFileW
+    create_file.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                           wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create_file.restype = wintypes.HANDLE
+    close_handle = kernel.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+    invalid = ctypes.c_void_p(-1).value
+    # Deny deletion/renaming of the owned directory while allowing runtime files.
+    directory_handle = create_file(str(output), 0, 1 | 2, None, 3, 0x02000000, None)
+    require(directory_handle not in (None, invalid), "Could not lock owned output directory")
+    try:
+        staged = output / "h0-mcp-verified.exe"
+        with staged.open("xb") as destination:
+            destination.write(verified_bytes)
+        # GENERIC_READ, FILE_SHARE_READ only: deny writes, deletion and replacement.
+        handle = create_file(str(staged), 0x80000000, 1, None, 3, 0x80, None)
+        require(handle not in (None, invalid), "Could not lock verified executable")
+        try:
+            descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        except BaseException:
+            close_handle(handle)
+            raise
+        try:
+            locked = os.fdopen(descriptor, "rb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with locked:
+            staged_bytes = locked.read()
+            require(len(staged_bytes) == len(verified_bytes) and
+                    hashlib.sha256(staged_bytes).hexdigest() == verified_digest,
+                    "Locked executable differs from verified snapshot")
+            yield staged
+    finally:
+        close_handle(directory_handle)
+
+
 def verify_reference(actual, canonical, expected, negative):
     require(actual == canonical, "Native reference mismatch")
     require(actual == expected, "Intentional reference mismatch" if negative
@@ -86,13 +132,20 @@ def main():
     native = args.server.resolve()
     output = args.output.resolve()
     require(native.is_file(), "Native executable not found")
-    require(native.stat().st_size == 49152 and hashlib.sha256(native.read_bytes()).hexdigest()
+    verified_bytes = native.read_bytes()
+    verified_digest = hashlib.sha256(verified_bytes).hexdigest()
+    require(len(verified_bytes) == 49152 and verified_digest
             == "444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1",
             "Expected the official h0-mcp v0.1.1 Windows x64 executable")
     require(importlib.metadata.version("openhands-sdk") == "1.66.0",
             "Expected openhands-sdk 1.66.0")
     require(not output.exists(), "Choose a new output directory")
     output.mkdir(parents=True)
+    with staged_executable(output, verified_bytes, verified_digest) as staged:
+        return run_replay(args, output, staged, verified_digest, len(verified_bytes))
+
+
+def run_replay(args, output, native, verified_digest, verified_size):
     for key in ["TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE",
                 "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
                 "FASTMCP_HOME", "HF_HOME", "LOG_DIR"]:
@@ -138,8 +191,9 @@ def main():
     ]
     proof = {"sdk_version": "1.66.0", "platform": sys.platform,
              "python_version": sys.version.split()[0],
-             "native_release": "v0.1.1", "native_bytes": native.stat().st_size,
-             "native_sha256": hashlib.sha256(native.read_bytes()).hexdigest(),
+             "native_release": "v0.1.1", "native_bytes": verified_size,
+             "native_sha256": verified_digest,
+             "native_staged_and_locked": True,
              "negative": args.negative, "model_driven": False, "model_calls": 0,
              "client_layer": "OpenHands create_mcp_tools, MCPToolDefinition and MCPToolExecutor",
              "discoveries": [], "calls": [], "sdk_modules": {}}

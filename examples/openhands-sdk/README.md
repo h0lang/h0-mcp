@@ -13,7 +13,7 @@ This is a deterministic tool-bridge test. It creates no Agent, Conversation or m
 - h0-mcp v0.1.1 Windows x64, 49,152 bytes
 - Native executable SHA-256: `444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1`
 
-The h0-mcp executable needs no language runtime. The OpenHands client example requires Python and the listed SDK dependencies. Linux and macOS have not been validated by this example.
+The h0-mcp executable needs no language runtime. The OpenHands client example requires Python and the listed SDK dependencies. Linux and macOS have not been validated by this example. The runner reads and validates the input executable once, stages those verified bytes in its owned output directory, and holds Windows locks denying writes, deletion and replacement throughout every SDK launch and child cleanup. The proof reports the verified snapshot digest, not a later read of the original input path.
 
 ## Run in PowerShell
 
