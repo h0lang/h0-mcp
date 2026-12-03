@@ -28,6 +28,8 @@ Before the replay, `replay.ps1` runs the permanent Windows regression tests. The
 
 The 49,152-byte measurement applies only to the native H0 server. Go, its SDK dependencies and the compiled replay client are separate. This archive includes source and a recorded result, not either executable.
 
+The launcher disables Go workspace selection, clears inherited Go build flags and enables module mode before invoking Go. Dependency selection therefore uses this replay module rather than an enclosing workspace or inherited `-modfile`/`-overlay` flags. This is a controlled replay environment, not a claim of protection against hostile modifications to the installed toolchain or module-cache contents.
+
 ## Files and provenance
 
 The replay source includes `main.go`, platform-specific staging helpers, Windows regression tests, `go.mod`, `go.sum` and `replay.ps1`. The public script builds a fresh trial and writes its JSON result. A released replay archive also records its tested source hashes, results, verification scope and checksums; source and evidence must be considered at the archive's stated revision.

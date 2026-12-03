@@ -43,6 +43,9 @@ $env:GOMODCACHE = $moduleCache
 $env:GOCACHE = $buildCache
 $env:GOPATH = $goPath
 $env:GOENV = 'off'
+$env:GOWORK = 'off'
+$env:GOFLAGS = ''
+$env:GO111MODULE = 'on'
 $env:GOTOOLCHAIN = 'local'
 $env:GOTELEMETRY = 'off'
 Push-Location -LiteralPath $PSScriptRoot
