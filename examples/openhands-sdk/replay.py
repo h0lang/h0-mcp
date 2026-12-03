@@ -306,10 +306,15 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
     children = []
     with native_observer(native, children) as observer:
         observer["active"] = True
-        with replay_runtime(output) as blocked:
-            proof, failure, interrupted = _run_replay(
-                args, output, native, verified_digest, verified_size,
-                blocked, children, observer)
+        try:
+            with replay_runtime(output) as blocked:
+                proof, failure, interrupted = _run_replay(
+                    args, output, native, verified_digest, verified_size,
+                    blocked, children, observer)
+        except Exception:
+            if observer["pending"]:
+                raise KeyboardInterrupt
+            raise
         interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
         if interrupted:
             raise KeyboardInterrupt

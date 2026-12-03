@@ -156,6 +156,34 @@ class CancellationTests(unittest.TestCase):
 
 
 class RuntimeStateTests(unittest.TestCase):
+    def check_initialization_failure(self, cancelled):
+        original_environment = dict(os.environ)
+        original_logging = logging.root.manager.disable
+        original_handler = signal.getsignal(signal.SIGINT)
+        failure = RuntimeError("unit-only initialization failure")
+
+        def failed_initialization(*args):
+            if cancelled:
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+            raise failure
+
+        with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+            with patch.object(replay, "_run_replay", failed_initialization):
+                with self.assertRaises(KeyboardInterrupt if cancelled else RuntimeError) as caught:
+                    replay.run_replay(None, Path(folder), Path("unused.exe"), "unit", 0, False)
+            if not cancelled:
+                self.assertIs(caught.exception, failure)
+            self.assertEqual(dict(os.environ), original_environment)
+            self.assertEqual(logging.root.manager.disable, original_logging)
+            self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
+            self.assertFalse((Path(folder) / "proof.json").exists())
+
+    def test_initialization_error_without_cancellation_preserves_exception(self):
+        self.check_initialization_failure(False)
+
+    def test_initialization_error_after_cancellation_preserves_keyboard_interrupt(self):
+        self.check_initialization_failure(True)
+
     def test_cancellation_during_runtime_teardown_restores_all_settings(self):
         original_environment = dict(os.environ)
         original_logging = logging.root.manager.disable
