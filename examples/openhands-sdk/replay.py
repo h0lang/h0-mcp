@@ -195,6 +195,10 @@ def main():
         cycles = [[child_record(child) for child in group] for group in cycle_children]
         boundaries_verified = (len(cycle_checks) == expected_cycles and
                                all(check["verified_before_next_cycle"] for check in cycle_checks))
+        started_cycles_verified = (len(cycle_checks) == len(cycles) and
+                                   all(check["verified_before_next_cycle"] for check in cycle_checks) and
+                                   valid_lifecycles(cycles, len(cycles), len(records),
+                                                    bool(owned_cleanup["forced_pids"])))
         lifecycle_verified = (boundaries_verified and
                               valid_lifecycles(cycles, expected_cycles, len(records),
                                                bool(owned_cleanup["forced_pids"])))
@@ -203,6 +207,7 @@ def main():
                             "expected_cycles": expected_cycles,
                             "boundary_checks": cycle_checks,
                             "boundary_checks_verified": boundaries_verified,
+                            "started_cycles_verified": started_cycles_verified,
                             "all_observed_children_reaped": bool(records) and
                             all(child["reaped"] for child in records),
                             "all_observed_children_exit_zero": bool(records) and
@@ -210,7 +215,7 @@ def main():
                             "forced_cleanup_pids": owned_cleanup["forced_pids"],
                             "cleanup_error_types": owned_cleanup["error_types"],
                             "lifecycle_verified": lifecycle_verified}
-        if not lifecycle_verified:
+        if not started_cycles_verified:
             failure = ReplayError("Owned native child lifecycle verification failed")
             proof["error"] = {"type": "ReplayError", "message": str(failure)}
         proof["blocked_outbound_connect_count"] = len(blocked)
@@ -220,9 +225,9 @@ def main():
         subprocess.Popen = original_popen
     if interrupted:
         raise KeyboardInterrupt
-    require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
     if failure:
         raise ReplayError(proof["error"]["message"])
+    require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
     print("PASS: 4 tools discovered; 18 references; 3 stdio lifecycles; all owned children reaped")
     return 0
 
