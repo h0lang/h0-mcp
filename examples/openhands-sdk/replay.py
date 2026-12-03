@@ -8,6 +8,7 @@ import inspect
 import json
 import logging
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -29,7 +30,8 @@ def native_observer(native, children):
 
     original_popen = subprocess.Popen
     original_sigint = signal.getsignal(signal.SIGINT)
-    state = {"creating": 0, "finalizing": False, "pending": False, "deferred_sigint_count": 0}
+    state = {"creating": 0, "finalizing": False, "pending": False,
+             "sealed": False, "deferred_sigint_count": 0}
 
     def on_sigint(signum, frame):
         if state["creating"] or state["finalizing"]:
@@ -61,7 +63,7 @@ def native_observer(native, children):
         yield state
     finally:
         subprocess.Popen = original_popen
-        signal.signal(signal.SIGINT, original_sigint)
+        signal.signal(signal.SIGINT, signal.SIG_IGN if state["sealed"] else original_sigint)
 
 
 @contextmanager
@@ -168,7 +170,7 @@ def observe_cycle(children, cycles, checks, grace_seconds=10):
             require(verified, "Owned native child lifecycle verification failed")
 
 
-def main():
+def main(terminal_shutdown=False):
     parser = argparse.ArgumentParser(prog="replay.py", description=__doc__)
     parser.add_argument("--server", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path,
@@ -189,10 +191,10 @@ def main():
     require(not output.exists(), "Choose a new output directory")
     output.mkdir(parents=True)
     with staged_executable(output, verified_bytes, verified_digest) as staged:
-        return run_replay(args, output, staged, verified_digest, len(verified_bytes))
+        return run_replay(args, output, staged, verified_digest, len(verified_bytes), terminal_shutdown)
 
 
-def run_replay(args, output, native, verified_digest, verified_size):
+def run_replay(args, output, native, verified_digest, verified_size, terminal_shutdown):
     for key in ["TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE",
                 "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
                 "FASTMCP_HOME", "HF_HOME", "LOG_DIR"]:
@@ -315,20 +317,38 @@ def run_replay(args, output, native, verified_digest, verified_size):
             proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
             proof["completed"] = completed
             proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
-        with (output / "proof.json").open("x", encoding="utf-8") as evidence:
-            while True:
-                if observer["pending"]:
-                    interrupted = True
-                    proof["completed"] = False
-                    proof["passed"] = False
-                    proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
-                proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
-                evidence.seek(0)
-                evidence.write(json.dumps(proof, indent=2) + "\n")
-                evidence.truncate()
+        proof_descriptor = None
+        try:
+            with (output / "proof.json").open("x", encoding="utf-8") as evidence:
+                proof_descriptor = os.dup(evidence.fileno())
+                provisional = dict(proof, passed=False, completed=False)
+                evidence.write(json.dumps(provisional, indent=2) + "\n")
                 evidence.flush()
-                if not observer["pending"] or interrupted:
-                    break
+            # The owned CLI commits its terminal decision after the first writer closes.
+            # The duplicate descriptor retains the newly created file without reopening its path.
+            if terminal_shutdown and all(child.poll() is not None for child in children):
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+                observer["sealed"] = True
+            if observer["pending"]:
+                interrupted = True
+                proof["completed"] = False
+                proof["passed"] = False
+                proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
+            proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
+            proof["terminal_shutdown_sigint_sealed"] = observer["sealed"]
+            proof["finalization_complete"] = True
+            data = (json.dumps(proof, indent=2) + "\n").encode("utf-8")
+            os.lseek(proof_descriptor, 0, os.SEEK_SET)
+            remaining = memoryview(data)
+            while remaining:
+                count = os.write(proof_descriptor, remaining)
+                require(count > 0, "Proof publication failed")
+                remaining = remaining[count:]
+            os.ftruncate(proof_descriptor, len(data))
+            os.fsync(proof_descriptor)
+        finally:
+            if proof_descriptor is not None:
+                os.close(proof_descriptor)
     if interrupted or observer["pending"]:
         raise KeyboardInterrupt
     if failure:
@@ -340,7 +360,7 @@ def run_replay(args, output, native, verified_digest, verified_size):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(main(terminal_shutdown=True))
     except KeyboardInterrupt:
         print("FAIL: Replay interrupted", file=sys.stderr)
         sys.exit(130)

@@ -8,7 +8,7 @@ This is a deterministic tool-bridge test. It creates no Agent, Conversation or m
 
 ## Tested platform and pins
 
-A keyboard interrupt during an observed SDK cycle exits 130 and writes an incomplete, failing proof, including when SDK startup is interrupted before the native child is created. Failed lifecycle checks remain recorded. The observer defers SIGINT during native process creation until the child is registered for cleanup, then delivers the interrupt. Final child cleanup and proof writing also defer SIGINT; an interrupt received while writing causes the proof to be written again as a failure before exit 130. The temporary process observer and prior SIGINT handler are restored after finalization.
+A keyboard interrupt during an observed SDK cycle exits 130 and writes an incomplete, failing proof, including when SDK startup is interrupted before the native child is created. Failed lifecycle checks remain recorded. The observer defers SIGINT during native process creation until the child is registered for cleanup, then delivers the interrupt. Final child cleanup and the initial proof writer, including its close, also defer SIGINT. After cleanup and exclusive proof creation, the CLI seals its terminal decision, ignores further SIGINT during final shutdown, and publishes the final proof through its retained owned descriptor. Pending cancellation produces a failing proof and exit 130. The process observer is restored. Standalone observer use and failures before terminal sealing restore the exact prior SIGINT handler; the completed CLI keeps shutdown sealed until its process exits.
 
 - Windows x64 with Python 3.13.14
 - `openhands-sdk==1.66.0`, with all tested client dependencies pinned in `requirements.txt`
@@ -67,12 +67,15 @@ if ($negativeExit -ne 1) { throw 'Negative control did not exit 1' }
 
 $positive = Get-Content .\positive-output\proof.json -Raw | ConvertFrom-Json
 $negative = Get-Content .\negative-output\proof.json -Raw | ConvertFrom-Json
-if (-not $positive.passed -or -not $positive.completed -or $positive.calls.Count -ne 18 -or `
+if (-not $positive.passed -or -not $positive.completed -or `
+    -not $positive.finalization_complete -or -not $positive.terminal_shutdown_sigint_sealed -or `
+    $positive.calls.Count -ne 18 -or `
     -not $positive.cleanup.lifecycle_verified -or $positive.cleanup.expected_cycles -ne 3 -or `
     -not $positive.cleanup.boundary_checks_verified -or `
     -not $positive.cleanup.all_observed_children_exit_zero -or `
     -not $positive.cleanup.all_observed_children_reaped) { throw 'Positive proof differs' }
-if ($negative.passed -or $negative.calls.Count -ne 1 -or `
+if ($negative.passed -or -not $negative.finalization_complete -or `
+    -not $negative.terminal_shutdown_sigint_sealed -or $negative.calls.Count -ne 1 -or `
     $negative.error.message -ne 'Intentional reference mismatch' -or `
     -not $negative.calls[0].canonical_matched -or `
     $negative.calls[0].canonical_expected -ne '' -or `
