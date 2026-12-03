@@ -158,6 +158,12 @@ The [LangChain replay](examples/langchain/README.md) uses the current `langchain
 
 The replay pins the tested dependencies because `langchain.mcp` is a beta API. It requires Python and client packages separately from the 49,152-byte server executable. No model or paid API is used. This verifies Windows adapter/tool compatibility, not model-driven behavior, performance, general reliability or external adoption. ABI-layout and Merkle-root tools were discovered only. See the replay for download verification, commands and scope.
 
+### Go MCP SDK
+
+The [Go SDK replay](examples/go-sdk/README.md) uses the official MCP Go SDK v1.2.0 with the released Windows x64 server. On Windows with Go 1.27.4, both the initial invocation and the supplied PowerShell replay passed 24 Base64/SHA-256 reference comparisons, 12 pings and two fresh native sessions. Each owned child was reaped after session closure. The Windows CI job builds and executes the same replay.
+
+This tests the SDK directly. LocalAGI references the same SDK version, but its application and agent lifecycle were not tested. Go, SDK dependencies and the compiled client are separate from the 49,152-byte server; no model or paid API is needed for the replay.
+
 ### Other stdio clients
 
 For clients using the `mcpServers` JSON format, set an absolute path to the executable. This is a configuration fragment to merge with the client's existing server settings, rather than a replacement for the entire settings file:

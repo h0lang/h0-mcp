@@ -87,6 +87,38 @@ jobs:
         run: python -B tests/test-protocol.py ./h0-mcp.exe
       - name: Test LangChain trace proxy failure handling
         run: python -B examples/langchain/test_trace_proxy.py
+      - name: Verify Go SDK replay on Windows
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cacheRoot = 'D:\h0-go-sdk-ci'
+          $env:TEMP = Join-Path $cacheRoot 'tmp'
+          $env:TMP = $env:TEMP
+          $env:GOTMPDIR = $env:TEMP
+          $env:GOMODCACHE = Join-Path $cacheRoot 'module-cache'
+          $env:GOCACHE = Join-Path $cacheRoot 'build-cache'
+          $env:GOPATH = Join-Path $cacheRoot 'gopath'
+          $env:GOENV = 'off'
+          $env:GOTELEMETRY = 'off'
+          $env:GOSUMDB = 'sum.golang.org'
+          foreach ($path in @($cacheRoot, $env:TEMP, $env:GOMODCACHE, $env:GOCACHE, $env:GOPATH)) {
+            New-Item -ItemType Directory -Path $path -Force | Out-Null
+          }
+          $env:GOTOOLCHAIN = 'go1.27.4'
+          $toolchainOutput = & go env GOROOT
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Go toolchain setup failed' }
+          $env:PATH = (Join-Path ($toolchainOutput.Trim()) 'bin') + ';' + $env:PATH
+          $env:GOTOOLCHAIN = 'local'
+          $binary = Join-Path $cacheRoot 'h0-mcp-windows-x64.exe'
+          Invoke-WebRequest -Uri 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe' -OutFile $binary
+          & .\examples\go-sdk\replay.ps1 -Binary $binary -CacheRoot $cacheRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Go SDK replay failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h0-go-sdk-replay-windows-x64
+          path: D:\h0-go-sdk-ci\*\trial-result.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: h0-mcp-windows-x64
