@@ -1,5 +1,6 @@
 """Test the published OpenHands SDK MCP tool bridge without calling a model."""
 from pathlib import Path
+from contextlib import contextmanager
 import argparse
 import hashlib
 import importlib.metadata
@@ -25,6 +26,43 @@ def verify_reference(actual, canonical, expected, negative):
     require(actual == canonical, "Native reference mismatch")
     require(actual == expected, "Intentional reference mismatch" if negative
             else "Native reference mismatch")
+
+
+def valid_lifecycles(cycles, expected_cycles, total_children, forced_cleanup=False):
+    return (not forced_cleanup and total_children == expected_cycles and len(cycles) == expected_cycles
+            and all(len(cycle) == 1 and cycle[0]["exit"] == 0
+                    and cycle[0]["reaped"] for cycle in cycles))
+
+
+def reap_owned_children(children, grace_seconds=10):
+    deadline = time.monotonic() + grace_seconds
+    while any(child.poll() is None for child in children) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    forced = []
+    errors = []
+    for child in children:
+        if child.poll() is not None:
+            continue
+        forced.append(child.pid)
+        try:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        except Exception as error:
+            errors.append(type(error).__name__)
+    return {"forced_pids": forced, "error_types": errors}
+
+
+@contextmanager
+def observe_cycle(children, cycles):
+    start = len(children)
+    try:
+        yield
+    finally:
+        cycles.append(list(children[start:]))
 
 
 def main():
@@ -66,6 +104,8 @@ def main():
 
     sys.addaudithook(audit)
     children = []
+    cycle_children = []
+    expected_cycles = 1 if args.negative else 3
     original_popen = subprocess.Popen
 
     class TrackingPopen(original_popen):
@@ -97,8 +137,8 @@ def main():
         proof["sdk_modules"][target.__module__] = hashlib.sha256(file.read_bytes()).hexdigest()
     failure = None
     try:
-        for cycle in range(1 if args.negative else 3):
-            with create_mcp_tools({"native": MCPServer(command=str(native), args=[],
+        for cycle in range(expected_cycles):
+            with observe_cycle(children, cycle_children), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
                                   transport="stdio", cwd=str(output))}, timeout=20) as client:
                 tools = {tool.name: tool for tool in client.tools}
                 require(set(tools) == {"h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"},
@@ -128,18 +168,33 @@ def main():
         proof["error"] = {"type": type(error).__name__,
                           "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
     finally:
-        deadline = time.monotonic() + 10
-        while any(child.poll() is None for child in children) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        proof["cleanup"] = {"children": [{"pid": child.pid, "exit": child.poll(),
-                               "reaped": child.poll() is not None} for child in children],
-                            "all_observed_children_reaped": bool(children) and
-                            all(child.poll() is not None for child in children)}
+        owned_cleanup = reap_owned_children(children)
+        def child_record(child):
+            exit_code = child.poll()
+            return {"pid": child.pid, "exit": exit_code, "reaped": exit_code is not None}
+
+        records = [child_record(child) for child in children]
+        cycles = [[child_record(child) for child in group] for group in cycle_children]
+        lifecycle_verified = valid_lifecycles(cycles, expected_cycles, len(records),
+                                             bool(owned_cleanup["forced_pids"]))
+        proof["cleanup"] = {"children": records, "cycles": cycles,
+                            "cycle_counts": [len(group) for group in cycles],
+                            "expected_cycles": expected_cycles,
+                            "all_observed_children_reaped": bool(records) and
+                            all(child["reaped"] for child in records),
+                            "all_observed_children_exit_zero": bool(records) and
+                            all(child["exit"] == 0 for child in records),
+                            "forced_cleanup_pids": owned_cleanup["forced_pids"],
+                            "cleanup_error_types": owned_cleanup["error_types"],
+                            "lifecycle_verified": lifecycle_verified}
+        if not lifecycle_verified:
+            failure = ReplayError("Owned native child lifecycle verification failed")
+            proof["error"] = {"type": "ReplayError", "message": str(failure)}
         proof["blocked_outbound_connect_count"] = len(blocked)
         proof["passed"] = failure is None and proof["cleanup"]["all_observed_children_reaped"]
         (output / "proof.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
         subprocess.Popen = original_popen
-    require(proof["cleanup"]["all_observed_children_reaped"], "Owned native child cleanup failed")
+    require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
     if failure:
         raise ReplayError(proof["error"]["message"])
     print("PASS: 4 tools discovered; 18 references; 3 stdio lifecycles; all owned children reaped")
