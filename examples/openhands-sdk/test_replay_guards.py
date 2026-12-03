@@ -156,6 +156,44 @@ class CancellationTests(unittest.TestCase):
 
 
 class RuntimeStateTests(unittest.TestCase):
+    def test_cancellation_during_runtime_teardown_restores_all_settings(self):
+        original_environment = dict(os.environ)
+        original_logging = logging.root.manager.disable
+        original_handler = signal.getsignal(signal.SIGINT)
+        original_setitem = type(os.environ).__setitem__
+        injected = []
+
+        def during_restore(environment, key, value):
+            original_setitem(environment, key, value)
+            if key == "TEMP" and value == original_environment["TEMP"] and not injected:
+                injected.append(True)
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+
+        def unit_only_execution(*args):
+            observer = args[-1]
+            observer["finalizing"] = True
+            return {"passed": True, "completed": True,
+                    "cleanup": {"lifecycle_verified": True}}, None, False
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+                with patch.object(type(os.environ), "__setitem__", during_restore), \
+                     patch.object(replay, "_run_replay", unit_only_execution):
+                    with self.assertRaises(KeyboardInterrupt):
+                        replay.run_replay(None, Path(folder), Path("unused.exe"), "unit", 0, False)
+                proof = json.loads((Path(folder) / "proof.json").read_text(encoding="utf-8"))
+                self.assertFalse(proof["passed"])
+                self.assertEqual(proof["error"]["type"], "KeyboardInterrupt")
+                self.assertEqual(injected, [True])
+                self.assertEqual(dict(os.environ), original_environment)
+                self.assertEqual(logging.root.manager.disable, original_logging)
+                self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
+        finally:
+            os.environ.clear()
+            os.environ.update(original_environment)
+            logging.disable(original_logging)
+            signal.signal(signal.SIGINT, original_handler)
+
     def check_restoration(self, fail):
         original_environment = dict(os.environ)
         original_logging = logging.root.manager.disable
@@ -191,6 +229,49 @@ class RuntimeStateTests(unittest.TestCase):
 
     def test_exception_restores_environment_logging_and_deactivates_hook(self):
         self.check_restoration(True)
+
+
+class PublicationFailureTests(unittest.TestCase):
+    def check_failure(self, kind):
+        real_fsync = os.fsync
+        sync_count = []
+
+        def fail_candidate_sync(descriptor):
+            sync_count.append(True)
+            if len(sync_count) == 2:
+                raise OSError("unit-only final fsync failure")
+            return real_fsync(descriptor)
+
+        with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+            output = Path(folder)
+            target, replacement = {
+                "fsync": ("fsync", fail_candidate_sync),
+                "replace": ("replace", lambda *args: (_ for _ in ()).throw(OSError("unit-only replace failure"))),
+                "write": ("write", lambda *args: 0),
+            }[kind]
+            with replay.native_observer(Path("unused.exe"), []) as state:
+                state["active"] = True
+                state["finalizing"] = True
+                with patch.object(replay.os, target, replacement):
+                    with self.assertRaises((OSError, replay.ReplayError)):
+                        replay.publish_proof(output, {"passed": True, "completed": True}, state, False)
+                actual = json.loads((output / "proof.json").read_text(encoding="utf-8"))
+                self.assertFalse(actual["passed"])
+                self.assertFalse(actual["completed"])
+                self.assertFalse(actual["finalization_complete"])
+                if kind == "fsync":
+                    self.assertEqual(len(sync_count), 2)
+                    pending = json.loads((output / "proof.pending.json").read_text(encoding="utf-8"))
+                    self.assertTrue(pending["passed"])
+
+    def test_failed_final_fsync_leaves_provisional_failure(self):
+        self.check_failure("fsync")
+
+    def test_failed_atomic_publication_leaves_provisional_failure(self):
+        self.check_failure("replace")
+
+    def test_zero_length_write_leaves_provisional_failure(self):
+        self.check_failure("write")
 
 
 if __name__ == "__main__":

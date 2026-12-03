@@ -196,37 +196,31 @@ def commit_cancellation_decision(observer, terminal_shutdown):
 
 
 def publish_proof(output, proof, observer, terminal_shutdown):
-    interrupted = False
-    proof_descriptor = None
-    try:
-        with (output / "proof.json").open("xb") as evidence:
-            proof_descriptor = os.dup(evidence.fileno())
-            provisional = dict(proof, passed=False, completed=False)
-            evidence.write((json.dumps(provisional, indent=2) + "\n").encode("utf-8"))
-            evidence.flush()
-        # The owned CLI commits its terminal decision after the first writer closes.
-        # The duplicate descriptor retains the newly created file without reopening its path.
-        if commit_cancellation_decision(observer, terminal_shutdown):
-            interrupted = True
-            proof["completed"] = False
-            proof["passed"] = False
-            proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
-        proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
-        proof["terminal_shutdown_sigint_sealed"] = observer["sealed"] and terminal_shutdown
-        proof["cancellation_decision_committed"] = observer["sealed"]
-        proof["finalization_complete"] = True
-        data = (json.dumps(proof, indent=2) + "\n").encode("utf-8")
-        os.lseek(proof_descriptor, 0, os.SEEK_SET)
+    provisional = dict(proof, passed=False, completed=False, finalization_complete=False)
+    with (output / "proof.json").open("xb") as evidence:
+        evidence.write((json.dumps(provisional, indent=2) + "\n").encode("utf-8"))
+        evidence.flush()
+        os.fsync(evidence.fileno())
+    interrupted = commit_cancellation_decision(observer, terminal_shutdown)
+    if interrupted:
+        proof["completed"] = False
+        proof["passed"] = False
+        proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
+    proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
+    proof["terminal_shutdown_sigint_sealed"] = observer["sealed"] and terminal_shutdown
+    proof["cancellation_decision_committed"] = observer["sealed"]
+    proof["finalization_complete"] = True
+    data = (json.dumps(proof, indent=2) + "\n").encode("utf-8")
+    pending = output / "proof.pending.json"
+    with pending.open("xb") as evidence:
         remaining = memoryview(data)
         while remaining:
-            count = os.write(proof_descriptor, remaining)
+            count = os.write(evidence.fileno(), remaining)
             require(count > 0, "Proof publication failed")
             remaining = remaining[count:]
-        os.ftruncate(proof_descriptor, len(data))
-        os.fsync(proof_descriptor)
-    finally:
-        if proof_descriptor is not None:
-            os.close(proof_descriptor)
+        os.fsync(evidence.fileno())
+    # The canonical path remains a failure until the full candidate is synced.
+    os.replace(pending, output / "proof.json")
     return interrupted
 
 
@@ -295,126 +289,129 @@ def replay_runtime(output):
 
 
 def run_replay(args, output, native, verified_digest, verified_size, terminal_shutdown):
-    with replay_runtime(output) as blocked:
-        return _run_replay(args, output, native, verified_digest, verified_size,
-                           terminal_shutdown, blocked)
-
-
-def _run_replay(args, output, native, verified_digest, verified_size, terminal_shutdown, blocked):
     children = []
+    with native_observer(native, children) as observer:
+        observer["active"] = True
+        with replay_runtime(output) as blocked:
+            proof, failure, interrupted = _run_replay(
+                args, output, native, verified_digest, verified_size,
+                blocked, children, observer)
+        interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
+        if interrupted:
+            raise KeyboardInterrupt
+        if failure:
+            raise ReplayError(proof["error"]["message"])
+        require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
+        print("PASS: 4 tools discovered; 18 references; 3 stdio lifecycles; all owned children reaped")
+        return 0
+
+
+def _run_replay(args, output, native, verified_digest, verified_size, blocked, children, observer):
     cycle_children = []
     cycle_checks = []
     expected_cycles = 1 if args.negative else 3
-    with native_observer(native, children) as observer:
-        from openhands.sdk.mcp.config import MCPServer
-        from openhands.sdk.mcp.utils import create_mcp_tools
-        from openhands.sdk.mcp.tool import MCPToolDefinition, MCPToolExecutor
+    from openhands.sdk.mcp.config import MCPServer
+    from openhands.sdk.mcp.utils import create_mcp_tools
+    from openhands.sdk.mcp.tool import MCPToolDefinition, MCPToolExecutor
 
-        vectors = [
-            ("", "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
-            ("abc", "YWJj", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
-            ("H0!", "SDAh", "d8b2e063ef206beffda80ece2b352ec5b4df306920a318d90c8c7e6ef106432c"),
-        ]
-        proof = {"sdk_version": "1.66.0", "platform": sys.platform,
-                 "python_version": sys.version.split()[0],
-                 "native_release": "v0.1.1", "native_bytes": verified_size,
-                 "native_sha256": verified_digest,
-                 "native_staged_and_locked": True,
-                 "negative": args.negative, "model_driven": False, "model_calls": 0,
-                 "client_layer": "OpenHands create_mcp_tools, MCPToolDefinition and MCPToolExecutor",
-                 "discoveries": [], "calls": [], "sdk_modules": {}}
-        for target in [create_mcp_tools, MCPToolDefinition, MCPToolExecutor]:
-            file = Path(inspect.getfile(target))
-            proof["sdk_modules"][target.__module__] = hashlib.sha256(file.read_bytes()).hexdigest()
-        failure = None
-        completed = False
-        interrupted = False
-        observer["active"] = True
-        try:
-            for cycle in range(expected_cycles):
+    vectors = [
+        ("", "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        ("abc", "YWJj", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+        ("H0!", "SDAh", "d8b2e063ef206beffda80ece2b352ec5b4df306920a318d90c8c7e6ef106432c"),
+    ]
+    proof = {"sdk_version": "1.66.0", "platform": sys.platform,
+             "python_version": sys.version.split()[0],
+             "native_release": "v0.1.1", "native_bytes": verified_size,
+             "native_sha256": verified_digest,
+             "native_staged_and_locked": True,
+             "negative": args.negative, "model_driven": False, "model_calls": 0,
+             "client_layer": "OpenHands create_mcp_tools, MCPToolDefinition and MCPToolExecutor",
+             "discoveries": [], "calls": [], "sdk_modules": {}}
+    for target in [create_mcp_tools, MCPToolDefinition, MCPToolExecutor]:
+        file = Path(inspect.getfile(target))
+        proof["sdk_modules"][target.__module__] = hashlib.sha256(file.read_bytes()).hexdigest()
+    failure = None
+    completed = False
+    interrupted = False
+    observer["active"] = True
+    try:
+        for cycle in range(expected_cycles):
+            check_cancelled(observer)
+            with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
+                                  transport="stdio", cwd=str(output))}, timeout=20) as client:
                 check_cancelled(observer)
-                with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
-                                      transport="stdio", cwd=str(output))}, timeout=20) as client:
-                    check_cancelled(observer)
-                    tools = validate_tool_inventory(client.tools, MCPToolDefinition,
-                                                    MCPToolExecutor)
-                    proof["discoveries"].append({"cycle": cycle, "tools": sorted(tools),
-                        "schemas": {name: tool.to_openai_tool() for name, tool in tools.items()}})
-                    for value, b64, digest in vectors[:1] if args.negative else vectors:
-                        for name, canonical in [("h0_base64", b64), ("h0_sha256", digest)]:
-                            expected = "INTENTIONAL_WRONG_REFERENCE" if args.negative else canonical
-                            check_cancelled(observer)
-                            action = tools[name].action_from_arguments({"input": value})
-                            observation = tools[name](action)
-                            check_cancelled(observer)
-                            require(not observation.is_error, "SDK returned a tool error")
-                            texts = [block.text for block in observation.content if hasattr(block, "text")]
-                            require(len(texts) == 2 and texts[0] == "[Tool '" + name + "' executed.]",
-                                    "Unexpected SDK observation shape")
-                            actual = texts[1]
-                            proof["calls"].append({"cycle": cycle, "name": name, "input": value,
-                                "actual": actual, "expected": expected, "matched": actual == expected,
-                                "canonical_expected": canonical, "canonical_matched": actual == canonical,
-                                "observation": observation.model_dump(mode="json")})
-                            verify_reference(actual, canonical, expected, args.negative)
-                check_cancelled(observer)
-            completed = True
-        except KeyboardInterrupt:
-            interrupted = True
-            failure = ReplayError("Replay interrupted")
-            proof["error"] = {"type": "KeyboardInterrupt", "message": str(failure)}
-        except Exception as error:
-            failure = error
-            proof["error"] = {"type": type(error).__name__,
-                              "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
-        finally:
-            observer["finalizing"] = True
-            while observer["creating"]:
-                time.sleep(0.01)
-            owned_cleanup = reap_owned_children(children, grace_seconds=0 if failure else 10)
-            def child_record(child):
-                exit_code = child.poll()
-                return {"pid": child.pid, "exit": exit_code, "reaped": exit_code is not None}
+                tools = validate_tool_inventory(client.tools, MCPToolDefinition,
+                                                MCPToolExecutor)
+                proof["discoveries"].append({"cycle": cycle, "tools": sorted(tools),
+                    "schemas": {name: tool.to_openai_tool() for name, tool in tools.items()}})
+                for value, b64, digest in vectors[:1] if args.negative else vectors:
+                    for name, canonical in [("h0_base64", b64), ("h0_sha256", digest)]:
+                        expected = "INTENTIONAL_WRONG_REFERENCE" if args.negative else canonical
+                        check_cancelled(observer)
+                        action = tools[name].action_from_arguments({"input": value})
+                        observation = tools[name](action)
+                        check_cancelled(observer)
+                        require(not observation.is_error, "SDK returned a tool error")
+                        texts = [block.text for block in observation.content if hasattr(block, "text")]
+                        require(len(texts) == 2 and texts[0] == "[Tool '" + name + "' executed.]",
+                                "Unexpected SDK observation shape")
+                        actual = texts[1]
+                        proof["calls"].append({"cycle": cycle, "name": name, "input": value,
+                            "actual": actual, "expected": expected, "matched": actual == expected,
+                            "canonical_expected": canonical, "canonical_matched": actual == canonical,
+                            "observation": observation.model_dump(mode="json")})
+                        verify_reference(actual, canonical, expected, args.negative)
+            check_cancelled(observer)
+        completed = True
+    except KeyboardInterrupt:
+        interrupted = True
+        failure = ReplayError("Replay interrupted")
+        proof["error"] = {"type": "KeyboardInterrupt", "message": str(failure)}
+    except Exception as error:
+        failure = error
+        proof["error"] = {"type": type(error).__name__,
+                          "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
+    finally:
+        observer["finalizing"] = True
+        while observer["creating"]:
+            time.sleep(0.01)
+        owned_cleanup = reap_owned_children(children, grace_seconds=0 if failure else 10)
+        def child_record(child):
+            exit_code = child.poll()
+            return {"pid": child.pid, "exit": exit_code, "reaped": exit_code is not None}
 
-            records = [child_record(child) for child in children]
-            cycles = [[child_record(child) for child in group] for group in cycle_children]
-            boundaries_verified = (len(cycle_checks) == expected_cycles and
-                                   all(check["verified_before_next_cycle"] for check in cycle_checks))
-            started_cycles_verified = (len(cycle_checks) == len(cycles) and
-                                       all(check["verified_before_next_cycle"] for check in cycle_checks) and
-                                       valid_lifecycles(cycles, len(cycles), len(records),
-                                                        bool(owned_cleanup["forced_pids"])))
-            lifecycle_verified = (boundaries_verified and
-                                  valid_lifecycles(cycles, expected_cycles, len(records),
-                                                   bool(owned_cleanup["forced_pids"])))
-            proof["cleanup"] = {"children": records, "cycles": cycles,
-                                "cycle_counts": [len(group) for group in cycles],
-                                "expected_cycles": expected_cycles,
-                                "boundary_checks": cycle_checks,
-                                "boundary_checks_verified": boundaries_verified,
-                                "started_cycles_verified": started_cycles_verified,
-                                "all_observed_children_reaped": bool(records) and
-                                all(child["reaped"] for child in records),
-                                "all_observed_children_exit_zero": bool(records) and
-                                all(child["exit"] == 0 for child in records),
-                                "forced_cleanup_pids": owned_cleanup["forced_pids"],
-                                "cleanup_error_types": owned_cleanup["error_types"],
-                                "lifecycle_verified": lifecycle_verified}
-            if not started_cycles_verified:
-                failure = ReplayError("Owned native child lifecycle verification failed")
-                proof["error"] = {"type": "ReplayError", "message": str(failure)}
-            proof["blocked_socket_connect_audit_count"] = len(blocked)
-            proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
-            proof["completed"] = completed
-            proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
-        interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
-    if interrupted:
-        raise KeyboardInterrupt
-    if failure:
-        raise ReplayError(proof["error"]["message"])
-    require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
-    print("PASS: 4 tools discovered; 18 references; 3 stdio lifecycles; all owned children reaped")
-    return 0
+        records = [child_record(child) for child in children]
+        cycles = [[child_record(child) for child in group] for group in cycle_children]
+        boundaries_verified = (len(cycle_checks) == expected_cycles and
+                               all(check["verified_before_next_cycle"] for check in cycle_checks))
+        started_cycles_verified = (len(cycle_checks) == len(cycles) and
+                                   all(check["verified_before_next_cycle"] for check in cycle_checks) and
+                                   valid_lifecycles(cycles, len(cycles), len(records),
+                                                    bool(owned_cleanup["forced_pids"])))
+        lifecycle_verified = (boundaries_verified and
+                              valid_lifecycles(cycles, expected_cycles, len(records),
+                                               bool(owned_cleanup["forced_pids"])))
+        proof["cleanup"] = {"children": records, "cycles": cycles,
+                            "cycle_counts": [len(group) for group in cycles],
+                            "expected_cycles": expected_cycles,
+                            "boundary_checks": cycle_checks,
+                            "boundary_checks_verified": boundaries_verified,
+                            "started_cycles_verified": started_cycles_verified,
+                            "all_observed_children_reaped": bool(records) and
+                            all(child["reaped"] for child in records),
+                            "all_observed_children_exit_zero": bool(records) and
+                            all(child["exit"] == 0 for child in records),
+                            "forced_cleanup_pids": owned_cleanup["forced_pids"],
+                            "cleanup_error_types": owned_cleanup["error_types"],
+                            "lifecycle_verified": lifecycle_verified}
+        if not started_cycles_verified:
+            failure = ReplayError("Owned native child lifecycle verification failed")
+            proof["error"] = {"type": "ReplayError", "message": str(failure)}
+        proof["blocked_socket_connect_audit_count"] = len(blocked)
+        proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
+        proof["completed"] = completed
+        proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
+    return proof, failure, interrupted
 
 
 if __name__ == "__main__":
