@@ -1,0 +1,50 @@
+"""Independently verify complete SDK output and observed JSON-RPC traffic."""
+import base64,hashlib,json,sys
+from pathlib import Path
+CASES=['','H0 native','line1\nline2\r\tend','한글 😀 "quoted" \\ path','zero\0byte','H0'*2048]
+TOOLS=['h0_base64','h0_cabi_layout','h0_merkle_root','h0_sha256']
+def require(ok,message):
+    if not ok:raise ValueError(message)
+def verify(path):
+    report=json.loads(Path(path).read_text(encoding='utf-8'))
+    require(report['passed'] is True and report['sdk']=='2.0.109','Wrong result or SDK')
+    require(report['platform']=='win32' and report['architecture']=='x64' and report['model_calls']==0,'Wrong execution scope')
+    require(report['native_bytes']==49152 and report['native_sha256']=='444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1','Wrong native release')
+    require([(s['protocol_version_discovery'],s['number']) for s in report['sessions']]==[(True,1),(True,2),(False,1),(False,2)],'Incomplete SDK session inventory')
+    count=0
+    for session in report['sessions']:
+        require(session['sdk_close_completed'] is True and session['tool_names']==TOOLS,'Incomplete close or tools')
+        sent=[r['message'] for r in session['traffic'] if r['direction']=='sent']
+        received=[r['message'] for r in session['traffic'] if r['direction']=='received']
+        methods=[m['method'] for m in sent]
+        prefix=['server/discover'] if session['protocol_version_discovery'] else []
+        require(methods==prefix+['initialize','notifications/initialized','tools/list']+['tools/call']*12,'Unexpected wire request inventory')
+        ids=[m['id'] for m in sent if 'id' in m]
+        require(len(ids)==len(set(ids)) and len(received)==len(ids),'Missing or duplicate responses')
+        require([m['id'] for m in received]==ids and all(m['jsonrpc']=='2.0' for m in sent+received),'Wire identity/order mismatch')
+        replies={m['id']:m for m in received}
+        if prefix:
+            require(replies[sent[0]['id']]['error']['code']==-32601,'Legacy fallback not exercised')
+        initialize=next(m for m in sent if m['method']=='initialize')
+        initialization=replies[initialize['id']]['result']
+        require(initialization==session['initialize_result'] and initialization['protocolVersion']=='2024-11-05','Handshake mismatch')
+        listing=next(m for m in sent if m['method']=='tools/list')
+        require(sorted(t['name'] for t in replies[listing['id']]['result']['tools'])==TOOLS,'Wire discovery mismatch')
+        calls=[m for m in sent if m['method']=='tools/call']
+        require(len(session['comparisons'])==12,'Incomplete reference inventory')
+        for index,(value,name) in enumerate((v,n) for v in CASES for n in ['h0_base64','h0_sha256']):
+            data=value.encode('utf-8')
+            expected=base64.b64encode(data).decode() if name=='h0_base64' else hashlib.sha256(data).hexdigest()
+            row=session['comparisons'][index];wire=calls[index]
+            require(wire['params']=={'name':name,'arguments':{'input':value}},'Tool input mismatch')
+            require(row['tool']==name and row['input']==value and row['input_utf8_bytes']==len(data) and row['expected']==expected,'Reference inventory mismatch')
+            result=replies[wire['id']]['result']
+            require(result.get('isError') is not True and result['content']==[{'type':'text','text':expected}],'Native result mismatch')
+            # The SDK schema supplies the documented optional error flag as false.
+            require(row['actual']=={**result,'isError':result.get('isError',False)},'Converted result differs from wire/default error flag')
+            count+=1
+    require(count==48 and report['reference_comparisons']==48,'Incomplete count')
+    return count
+if __name__=='__main__':
+    require(len(sys.argv)==2,'Usage: python -B verify.py RESULTS_JSON')
+    print(json.dumps({'passed':True,'independent_reference_comparisons':verify(sys.argv[1])}))

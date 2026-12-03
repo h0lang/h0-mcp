@@ -1,0 +1,41 @@
+# H0 native stdio tools with Vercel AI SDK MCP 2.0.109
+
+This example connects the real `@ai-sdk/mcp` client to H0's released Windows x64 native server. It discovers four tools and executes Base64 and SHA-256 through the SDK's converted `tools[name].execute` functions. No model, agent or paid API is used. Node.js is a client dependency; the H0 server executable itself does not require Node or Python.
+
+Tested with Node.js 24.22.3 and `@ai-sdk/mcp` 2.0.109 on Windows x64. Client dependencies are pinned in package-lock.json. Each protocol mode creates two separate clients and checks six inputs against two tools, for 48 comparisons across four clients. Inputs include empty text, ASCII, control characters, Korean and emoji, an embedded NUL and 4,096 UTF-8 bytes.
+
+The default discovery mode first sends `server/discover`, receives the native server's method-not-found response, and falls back to `initialize`. The explicit legacy mode disables discovery. Both negotiate protocol 2024-11-05. The native package release is v0.1.1; its reported server identity version is 1.0.0. Merkle-root and C ABI tools are discovered only.
+
+## Run on Windows x64
+
+Use Node.js 22 or later, npm, and Python 3.10 or later for the optional independent verifier. Extract these files to a writable project folder. Download `h0-mcp-windows-x64.exe` from the [v0.1.1 release](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.1) into that folder. The replay checks the 49,152-byte image against SHA-256 `444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1` before connecting.
+
+Open PowerShell in the example folder. These settings keep npm and runtime working files local to the chosen folder:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$taskRoot = (Get-Location).Path
+if (Test-Path -LiteralPath "$taskRoot\results.json") { throw 'Choose a fresh result path before running' }
+$env:TEMP = "$taskRoot\tmp"
+$env:TMP = $env:TEMP
+$env:APPDATA = "$taskRoot\config"
+$env:LOCALAPPDATA = "$taskRoot\local"
+$env:NODE_COMPILE_CACHE = "$taskRoot\cache\node"
+$env:npm_config_cache = "$taskRoot\cache\npm"
+$env:npm_config_prefix = "$taskRoot\npm-prefix"
+New-Item -ItemType Directory -Force $env:TEMP,$env:APPDATA,$env:LOCALAPPDATA,$env:NODE_COMPILE_CACHE,$env:npm_config_cache | Out-Null
+npm ci --ignore-scripts
+if ($LASTEXITCODE -ne 0) { throw 'Locked dependency installation failed' }
+node .\replay.mjs .\h0-mcp-windows-x64.exe .\results.json
+if ($LASTEXITCODE -ne 0) { throw 'SDK replay failed' }
+python -B .\verify.py .\results.json
+if ($LASTEXITCODE -ne 0) { throw 'Independent verification failed' }
+```
+
+The result path must be new. The replay writes UTF-8 JSON directly and uses exclusive file creation. Keep the executable and example files unchanged during execution. The small transport wrapper observes the documented SDK transport interface; SDK packages and native wire messages are not rewritten. The result records sent requests, received responses and converted tool results. SDK schema conversion supplies `isError: false` when the native response omits that optional field.
+
+The standard-library Python verifier checks every expected input, recomputes Base64/SHA-256 independently of the server, verifies response IDs and handshake traffic, and compares converted results with the wire result plus the SDK's default error flag. It rejects missing sessions, matching-but-wrong expected/actual values and the wrong native release. It also works with `python -O -B`.
+
+## Scope
+
+All four `client.close()` calls completed in the measured run, and the Node replay exited 0 with empty stderr. Native child exit codes and OS-level reaping were not independently inspected. This is local stdio interoperability, not a production HTTP deployment, full MCP conformance, modern protocol-feature coverage, model performance, token savings, framework endorsement or outside adoption. Other operating systems and dependency versions are not established by this test.
