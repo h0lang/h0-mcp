@@ -19,6 +19,14 @@ def verify(path):
         methods=[m['method'] for m in sent]
         prefix=['server/discover'] if session['protocol_version_discovery'] else []
         require(methods==prefix+['initialize','notifications/initialized','tools/list']+['tools/call']*12,'Unexpected wire request inventory')
+        # Pinned replay envelopes, not a general protocol conformance validator.
+        for message in sent:
+            if message['method']=='notifications/initialized':
+                require(message=={'jsonrpc':'2.0','method':'notifications/initialized'},'Invalid initialized notification envelope')
+            else:
+                require(type(message.get('id')) is int and message['id']>=0 and not ({'result','error'} & message.keys()),'Invalid request envelope')
+        for message in received:
+            require(type(message.get('id')) is int and 'method' not in message and (('result' in message) != ('error' in message)),'Invalid response envelope')
         ids=[m['id'] for m in sent if 'id' in m]
         require(len(ids)==len(set(ids)) and len(received)==len(ids),'Missing or duplicate responses')
         require([m['id'] for m in received]==ids and all(m['jsonrpc']=='2.0' for m in sent+received),'Wire identity/order mismatch')
