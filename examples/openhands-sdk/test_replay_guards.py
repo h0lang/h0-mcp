@@ -156,6 +156,40 @@ class CancellationTests(unittest.TestCase):
 
 
 class RuntimeStateTests(unittest.TestCase):
+    def check_stdout_failure(self, cancelled):
+        original_environment = dict(os.environ)
+        original_logging = logging.root.manager.disable
+        original_handler = signal.getsignal(signal.SIGINT)
+        failure = BrokenPipeError("unit-only stdout failure")
+
+        def unit_only_execution(*args):
+            args[-1]["finalizing"] = True
+            return {"passed": True, "completed": True,
+                    "cleanup": {"lifecycle_verified": True}}, None, False
+
+        def failed_print(*args, **kwargs):
+            if cancelled:
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+            raise failure
+
+        with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+            with patch.object(replay, "_run_replay", unit_only_execution), \
+                 patch("builtins.print", failed_print):
+                with self.assertRaises(KeyboardInterrupt if cancelled else BrokenPipeError) as caught:
+                    replay.run_replay(None, Path(folder), Path("unused.exe"), "unit", 0, False)
+            if not cancelled:
+                self.assertIs(caught.exception, failure)
+            self.assertFalse((Path(folder) / "proof.json").exists())
+            self.assertEqual(dict(os.environ), original_environment)
+            self.assertEqual(logging.root.manager.disable, original_logging)
+            self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
+
+    def test_stdout_failure_precedes_successful_proof_publication(self):
+        self.check_stdout_failure(False)
+
+    def test_stdout_failure_with_cancel_preserves_keyboard_interrupt(self):
+        self.check_stdout_failure(True)
+
     def check_initialization_failure(self, cancelled):
         original_environment = dict(os.environ)
         original_logging = logging.root.manager.disable
@@ -257,6 +291,36 @@ class RuntimeStateTests(unittest.TestCase):
 
     def test_exception_restores_environment_logging_and_deactivates_hook(self):
         self.check_restoration(True)
+
+
+@unittest.skipUnless(os.name == "nt", "Windows asyncio launch hook")
+class WindowsObserverTests(unittest.TestCase):
+    def test_preloaded_windows_path_restores_and_does_not_retain_old_state(self):
+        from asyncio import windows_utils
+
+        class UnitProcess:
+            def __init__(self, command, *args, **kwargs):
+                self._child_created = True
+
+        class UnitWindowsProcess(UnitProcess):
+            pass
+
+        first, second = [], []
+        with patch.object(subprocess, "Popen", UnitProcess), \
+             patch.object(windows_utils, "Popen", UnitWindowsProcess):
+            with replay.native_observer(Path("unused.exe"), first):
+                subprocess.Popen(["unused.exe"])
+                windows_utils.Popen(["unused.exe"])
+                self.assertEqual(len(first), 2)
+            self.assertIs(subprocess.Popen, UnitProcess)
+            self.assertIs(windows_utils.Popen, UnitWindowsProcess)
+            windows_utils.Popen(["unused.exe"])
+            self.assertEqual(len(first), 2)
+            with replay.native_observer(Path("unused.exe"), second):
+                windows_utils.Popen(["unused.exe"])
+            self.assertEqual(len(first), 2)
+            self.assertEqual(len(second), 1)
+            self.assertIs(windows_utils.Popen, UnitWindowsProcess)
 
 
 class PublicationFailureTests(unittest.TestCase):

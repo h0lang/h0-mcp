@@ -33,6 +33,11 @@ def native_observer(native, children):
     import signal
 
     original_popen = subprocess.Popen
+    windows_utils = None
+    original_windows_popen = None
+    if os.name == "nt":
+        from asyncio import windows_utils
+        original_windows_popen = windows_utils.Popen
     original_sigint = signal.getsignal(signal.SIGINT)
     state = {"creating": 0, "active": False, "finalizing": False, "pending": False,
              "sealed": False, "terminal_shutdown": False, "deferred_sigint_count": 0}
@@ -45,25 +50,32 @@ def native_observer(native, children):
         if not (state["creating"] or state["active"] or state["finalizing"]):
             raise KeyboardInterrupt
 
-    class TrackingPopen(original_popen):
-        def __init__(self, command, *positional, **kwargs):
-            owned = (isinstance(command, (list, tuple)) and bool(command)
-                     and str(command[0]).lower() == str(native).lower())
-            if owned:
-                state["creating"] += 1
-            try:
-                super().__init__(command, *positional, **kwargs)
-            finally:
+    def tracking_class(base):
+        class TrackingPopen(base):
+            def __init__(self, command, *positional, **kwargs):
+                owned = (isinstance(command, (list, tuple)) and bool(command)
+                         and str(command[0]).lower() == str(native).lower())
                 if owned:
-                    if getattr(self, "_child_created", False):
-                        children.append(self)
-                    state["creating"] -= 1
+                    state["creating"] += 1
+                try:
+                    super().__init__(command, *positional, **kwargs)
+                finally:
+                    if owned:
+                        if getattr(self, "_child_created", False):
+                            children.append(self)
+                        state["creating"] -= 1
+
+        return TrackingPopen
 
     try:
         signal.signal(signal.SIGINT, on_sigint)
-        subprocess.Popen = TrackingPopen
+        subprocess.Popen = tracking_class(original_popen)
+        if windows_utils is not None:
+            windows_utils.Popen = tracking_class(original_windows_popen)
         yield state
     finally:
+        if windows_utils is not None:
+            windows_utils.Popen = original_windows_popen
         subprocess.Popen = original_popen
         signal.signal(signal.SIGINT, signal.SIG_IGN if state["sealed"] and state["terminal_shutdown"] else original_sigint)
 
@@ -311,18 +323,19 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                 proof, failure, interrupted = _run_replay(
                     args, output, native, verified_digest, verified_size,
                     blocked, children, observer)
+            if not interrupted and not observer["pending"] and failure is None:
+                print("Checks complete; publishing proof.json", flush=True)
+            interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
+            if interrupted:
+                raise KeyboardInterrupt
+            if failure:
+                raise ReplayError(proof["error"]["message"])
+            require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
+            return 0
         except Exception:
             if observer["pending"]:
                 raise KeyboardInterrupt
             raise
-        interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
-        if interrupted:
-            raise KeyboardInterrupt
-        if failure:
-            raise ReplayError(proof["error"]["message"])
-        require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
-        print("PASS: 4 tools discovered; 18 references; 3 stdio lifecycles; all owned children reaped")
-        return 0
 
 
 def _run_replay(args, output, native, verified_digest, verified_size, blocked, children, observer):
