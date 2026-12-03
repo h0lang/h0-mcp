@@ -281,8 +281,9 @@ def run_replay(args, output, native, verified_digest, verified_size):
         proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
         proof["completed"] = completed
         proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
-        (output / "proof.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
         subprocess.Popen = original_popen
+        with (output / "proof.json").open("x", encoding="utf-8") as evidence:
+            evidence.write(json.dumps(proof, indent=2) + "\n")
     if interrupted:
         raise KeyboardInterrupt
     if failure:

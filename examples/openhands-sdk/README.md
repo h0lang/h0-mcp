@@ -19,7 +19,7 @@ The h0-mcp executable needs no language runtime. The OpenHands client example re
 
 ## Run in PowerShell
 
-Use a writable working directory and enter this example's directory. The output directories must be new; the script never overwrites an existing evidence directory. The following commands place temporary files and pip caches under the current directory.
+Use a writable working directory and enter this example's directory. The output directories must be new. The script creates `proof.json` exclusively and fails if that entry already exists. The following commands place temporary files and pip caches under the current directory.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
