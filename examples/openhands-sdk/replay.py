@@ -328,7 +328,7 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
                     args, output, native, verified_digest, verified_size,
                     blocked, children, observer)
             if not interrupted and not observer["pending"] and failure is None:
-                print("Checks complete; publishing proof.json", flush=True)
+                write_progress("Checks complete; publishing proof.json")
             interrupted = publish_proof(output, proof, observer, terminal_shutdown) or interrupted
             if interrupted:
                 raise KeyboardInterrupt
@@ -448,6 +448,14 @@ def _run_replay(args, output, native, verified_digest, verified_size, blocked, c
         proof["completed"] = completed
         proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
     return proof, failure, interrupted
+
+
+def write_progress(message):
+    remaining = memoryview((message + "\n").encode("utf-8"))
+    while remaining:
+        count = os.write(sys.stdout.fileno(), remaining)
+        require(count > 0, "Progress output failed")
+        remaining = remaining[count:]
 
 
 def write_diagnostic(message):

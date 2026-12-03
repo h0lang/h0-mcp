@@ -193,7 +193,7 @@ class RuntimeStateTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
             with patch.object(replay, "_run_replay", unit_only_execution), \
-                 patch("builtins.print", failed_print):
+                 patch.object(replay, "write_progress", failed_print):
                 with self.assertRaises(KeyboardInterrupt if cancelled else BrokenPipeError) as caught:
                     replay.run_replay(None, Path(folder), Path("unused.exe"), "unit", 0, False)
             if not cancelled:
@@ -313,6 +313,55 @@ class RuntimeStateTests(unittest.TestCase):
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_real_closed_stdout_pipe_preserves_failure_and_cancellation_codes(self):
+        child_source = r'''
+import importlib.util, pathlib, signal, sys
+spec = importlib.util.spec_from_file_location("unit_replay", sys.argv[1])
+replay = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(replay)
+output = pathlib.Path(sys.argv[2])
+cancelled = sys.argv[3] == "yes"
+def synthetic_execution(*args):
+    args[-1]["finalizing"] = True
+    return {"passed": True, "completed": True, "cleanup": {"lifecycle_verified": True}}, None, False
+replay._run_replay = synthetic_execution
+original_progress = replay.write_progress
+def progress(message):
+    if cancelled:
+        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+    return original_progress(message)
+replay.write_progress = progress
+def synthetic_main(**kwargs):
+    return replay.run_replay(None, output, pathlib.Path("unused.exe"), "unit", 0, kwargs["terminal_shutdown"])
+replay.main = synthetic_main
+sys.stdin.readline()
+sys.exit(replay.cli())
+'''
+        child_environment = {key: os.environ[key] for key in
+                             ["SystemRoot", "WINDIR", "PATH", "TEMP", "TMP"] if key in os.environ}
+        child_environment.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
+        for cancelled, expected in [(False, 1), (True, 130)]:
+            with self.subTest(cancelled=cancelled), tempfile.TemporaryDirectory(
+                    prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+                command = [sys.executable] + (["-O"] if sys.flags.optimize else []) + [
+                    "-B", "-c", child_source, str(source.resolve()), folder, "yes" if cancelled else "no"]
+                child = subprocess.Popen(command, cwd=folder, env=child_environment,
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE)
+                try:
+                    child.stdout.close()
+                    child.stdout = None
+                    child.stdin.write(b"go\n")
+                    child.stdin.close()
+                    child.stdin = None
+                    _, stderr = child.communicate(timeout=20)
+                    self.assertEqual(child.returncode, expected, stderr)
+                    self.assertFalse((Path(folder) / "proof.json").exists())
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.communicate(timeout=5)
+
     def test_unavailable_stderr_does_not_change_cancellation_code(self):
         with patch.object(replay, "main", side_effect=KeyboardInterrupt), \
              patch.object(replay.os, "write", side_effect=BrokenPipeError("unit-only closed stderr")):
