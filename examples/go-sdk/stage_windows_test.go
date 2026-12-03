@@ -420,7 +420,7 @@ func TestReportUsesExclusiveVerifiedStream(t *testing.T) {
 	script := `
 $ErrorActionPreference = 'Stop'
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $env:H0_REPORT_SOURCE 'replay.ps1'), [ref]$null, [ref]$null)
-foreach ($name in @('Read-ReplayProcessBytes','Write-ProtectedReplayReport')) {
+foreach ($name in @('Read-ReplayProcessBytes','Write-ProtectedReplayReport','Write-ExclusiveUtf8File')) {
     $function = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if ($null -eq $function) { throw 'Report function missing' }
     Invoke-Expression $function.Extent.Text
@@ -462,6 +462,16 @@ if ([Text.Encoding]::UTF8.GetString($bytes) -ne [IO.File]::ReadAllText($report))
 if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() -ne $frame.result_sha256) { throw 'Frame checksum mismatch' }
 # The retained convenience file is deliberately no longer protected after return.
 [IO.File]::Move($report, $report + '.after')
+$configuration = Join-Path $env:H0_REPORT_TEST 'reference-environment.json'
+New-Item -ItemType HardLink -Path $configuration -Target $target | Out-Null
+$rejected = $false
+try { Write-ExclusiveUtf8File $configuration '{"GOOS":"windows"}' } catch { $rejected = $true }
+if (-not $rejected -or [IO.File]::ReadAllText($target) -ne 'preserve owned target') { throw 'Configuration writer followed an existing hard link' }
+Remove-Item -LiteralPath $configuration
+$configurationText = '{"GOOS":"windows","note":"한글 😀"}'
+Write-ExclusiveUtf8File $configuration $configurationText
+if ([IO.File]::ReadAllText($configuration, [Text.UTF8Encoding]::new($false,$true)) -ne $configurationText) { throw 'Exclusive configuration bytes mismatch' }
+
 if ([Console]::OutputEncoding.CodePage -ne 949) { throw 'Report capture changed caller console encoding' }
 } finally { [Console]::OutputEncoding = $originalEncoding }
 `

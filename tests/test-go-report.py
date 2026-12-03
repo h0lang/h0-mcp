@@ -37,6 +37,12 @@ def validate(text, source, revision):
         raise ValueError("Report counts mismatch")
     if result["binary_bytes"] != 49152 or result["binary_sha256"] != "444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1":
         raise ValueError("Released image mismatch")
+    identity = result["build_identity"]
+    sdk_sum = next(line.split()[2] for line in (source / "go.sum").read_text().splitlines() if line.startswith("github.com/modelcontextprotocol/go-sdk v1.2.0 "))
+    if identity["go_version"] != "go1.27.4" or identity["main_module"] != "h0lang.com/localagi-mcp-trial" or identity["sdk_path"] != "github.com/modelcontextprotocol/go-sdk" or identity["sdk_version"] != "v1.2.0" or identity["sdk_sum"] != sdk_sum:
+        raise ValueError("Running client SDK/toolchain provenance mismatch")
+    if identity["settings"] != {"-compiler":"gc", "CGO_ENABLED":"0", "GOOS":"windows", "GOARCH":"amd64", "GOAMD64":"v1"}:
+        raise ValueError("Running client build target mismatch")
     cases = ["", "H0 native", "line1\nline2\r\tend", '한글 😀 "quoted" \\ path', "zero\0byte", "H0" * 2048]
     for n, row in enumerate(result["comparisons"]):
         value = cases[(n % 12) // 2]

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"time"
@@ -28,7 +29,18 @@ type comparison struct {
 	Expected string `json:"expected"`
 	Actual   string `json:"actual"`
 }
+type buildIdentity struct {
+	GoVersion  string            `json:"go_version"`
+	MainModule string            `json:"main_module"`
+	SDKPath    string            `json:"sdk_path"`
+	SDKVersion string            `json:"sdk_version"`
+	SDKSum     string            `json:"sdk_sum"`
+	Settings   map[string]string `json:"settings"`
+}
+
 type report struct {
+	BuildIdentity buildIdentity `json:"build_identity"`
+
 	Passed      bool             `json:"passed"`
 	Scope       string           `json:"scope"`
 	GoVersion   string           `json:"go_version"`
@@ -39,6 +51,37 @@ type report struct {
 	PingChecks  int              `json:"ping_checks"`
 	Comparisons []comparison     `json:"comparisons"`
 	Error       string           `json:"error,omitempty"`
+}
+
+func identifyBuild(r *report) error {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return fmt.Errorf("running client build information is unavailable")
+	}
+	identity := buildIdentity{GoVersion: info.GoVersion, MainModule: info.Main.Path, Settings: map[string]string{}}
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "GOOS", "GOARCH", "GOAMD64", "CGO_ENABLED", "-compiler":
+			identity.Settings[setting.Key] = setting.Value
+		}
+	}
+	for _, dependency := range info.Deps {
+		if dependency.Path == "github.com/modelcontextprotocol/go-sdk" {
+			if dependency.Version != "v1.2.0" || dependency.Replace != nil {
+				return fmt.Errorf("running client SDK identity mismatch")
+			}
+			identity.SDKPath = dependency.Path
+			identity.SDKVersion = dependency.Version
+			identity.SDKSum = dependency.Sum
+		}
+	}
+	if identity.SDKPath == "" {
+		return fmt.Errorf("running client SDK build information is unavailable")
+	}
+	r.BuildIdentity = identity
+	r.GoVersion = info.GoVersion
+	r.SDK = identity.SDKPath + " " + identity.SDKVersion
+	return nil
 }
 
 func run(r *report) error {
@@ -144,8 +187,11 @@ func sessionTrial(r *report, number int, cases []string, binary string, argument
 }
 
 func main() {
-	r := report{Scope: "Windows Go MCP SDK v1.2.0 direct stdio and ping trial; LocalAGI application and model behavior not tested", GoVersion: runtime.Version(), SDK: "github.com/modelcontextprotocol/go-sdk v1.2.0"}
-	err := run(&r)
+	r := report{Scope: "Windows Go MCP SDK v1.2.0 direct stdio and ping trial; LocalAGI application and model behavior not tested", GoVersion: runtime.Version()}
+	err := identifyBuild(&r)
+	if err == nil {
+		err = run(&r)
+	}
 	if err != nil {
 		r.Error = err.Error()
 	}

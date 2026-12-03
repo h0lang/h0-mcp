@@ -24,9 +24,17 @@ function Read-ReplayProcessBytes([string]$Executable, [string[]]$Arguments) {
         $process.StandardOutput.BaseStream.CopyTo($output)
         $process.WaitForExit()
         $diagnostic = $errors.GetAwaiter().GetResult()
-        if ($process.ExitCode -ne 0) { throw "Native replay failed: $diagnostic" }
+        if ($process.ExitCode -ne 0) { throw "Replay command failed: $diagnostic" }
         return ,$output.ToArray()
     } finally { $output.Dispose(); $process.Dispose() }
+}
+function Write-ExclusiveUtf8File([string]$Path, [string]$Text) {
+    $stream = [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    try {
+        $bytes = [Text.UTF8Encoding]::new($false, $true).GetBytes($Text)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    } finally { $stream.Dispose() }
 }
 function Write-ProtectedReplayReport([string]$Path, [scriptblock]$Produce, [string]$Revision, [hashtable]$SourceHashes) {
     # CreateNew refuses existing files, hard links and reparse points. The caller
@@ -229,19 +237,18 @@ Push-Location -LiteralPath $PSScriptRoot
 $locationPushed = $true
     & $go telemetry off
     if ($LASTEXITCODE -ne 0) { throw 'Go telemetry configuration failed' }
-    $telemetryDirectory = & $go env GOTELEMETRYDIR
-    if ($LASTEXITCODE -ne 0) { throw 'Go telemetry directory lookup failed' }
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    $telemetryDirectory = $utf8.GetString((Read-ReplayProcessBytes $go @('env', 'GOTELEMETRYDIR'))).Trim()
     $null = Resolve-DestinationOnD $telemetryDirectory
-    $telemetryMode = & $go telemetry
-    if ($LASTEXITCODE -ne 0 -or $telemetryMode -ne 'off') { throw 'Go telemetry was not disabled in isolated configuration' }
+    $telemetryMode = $utf8.GetString((Read-ReplayProcessBytes $go @('telemetry'))).Trim()
+    if ($telemetryMode -ne 'off') { throw 'Go telemetry was not disabled in isolated configuration' }
     Write-Output "Go telemetry isolated: off; directory: $telemetryDirectory"
     & $go version
     if ($LASTEXITCODE -ne 0) { throw 'go version failed' }
-    $effectiveGo = (& $go env -json GOOS GOARCH GOAMD64 CGO_ENABLED GOEXPERIMENT GOFIPS140 GOPROXY GOSUMDB GOAUTH) -join "`n"
-    if ($LASTEXITCODE -ne 0) { throw 'Reference Go configuration lookup failed' }
+    $effectiveGo = $utf8.GetString((Read-ReplayProcessBytes $go @('env', '-json', 'GOOS', 'GOARCH', 'GOAMD64', 'CGO_ENABLED', 'GOEXPERIMENT', 'GOFIPS140', 'GOPROXY', 'GOSUMDB', 'GOAUTH')))
     $effectiveGo = $effectiveGo | ConvertFrom-Json
     if ($effectiveGo.GOOS -ne 'windows' -or $effectiveGo.GOARCH -ne 'amd64' -or $effectiveGo.GOAMD64 -ne 'v1' -or $effectiveGo.CGO_ENABLED -ne '0' -or $effectiveGo.GOFIPS140 -ne 'off') { throw 'Reference Go target configuration mismatch' }
-    $effectiveGo | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'go-reference-environment.json') -Encoding utf8
+    Write-ExclusiveUtf8File (Join-Path $work 'go-reference-environment.json') ($effectiveGo | ConvertTo-Json)
     & $go mod download
     if ($LASTEXITCODE -ne 0) { throw 'Dependency download failed' }
     & $go mod verify
@@ -249,17 +256,15 @@ $locationPushed = $true
     $env:H0_TEST_BINARY = $binaryPath
     & $go test -trimpath -count=1 -v .
     if ($LASTEXITCODE -ne 0) { throw 'Windows executable protection regressions failed' }
-    $executable = Join-Path $work 'trial.exe'
-    & $go build -mod=readonly -trimpath -o $executable .
-    if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
-    $executable = Open-AnchoredPath $executable $false
+    # The trusted Go command owns compilation and execution in the fresh caches.
+    # There is no launcher-owned executable pathname to reopen after a build.
     $resultFile = Join-Path $work 'trial-result.json'
     $sourceHashes = @{}
     foreach ($name in @('main.go', 'stage_windows.go', 'stage_other.go', 'stage_windows_test.go', 'go.mod', 'go.sum', 'replay.ps1', 'README.md')) {
         $sourceHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     Write-ProtectedReplayReport $resultFile {
-        Read-ReplayProcessBytes $executable @($binaryPath)
+        Read-ReplayProcessBytes $go @('run', '-mod=readonly', '-trimpath', '.', $binaryPath)
     } $SourceRevision $sourceHashes
     Write-Output "Replay passed: 24 reference comparisons, 12 pings, 2 native sessions. Result: $resultFile"
 } finally {
