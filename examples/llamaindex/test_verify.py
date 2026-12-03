@@ -40,6 +40,11 @@ if __name__ == '__main__':
         (['contexts', 0, 'comparisons', 0, 'output', 'is_error'], True),
         (['contexts', 0, 'comparisons', 0, 'output', 'raw_input', 'kwargs', 'input'], 'wrong'),
         (['contexts', 0, 'comparisons', 0, 'output', 'raw_output', 'is_error'], True),
+        (['contexts', 0, 'comparisons', 0, 'output', 'raw_output', 'structured_content'], {'unexpected': 1}),
+        (['contexts', 0, 'comparisons', 0, 'raw_mcp', 'structuredContent'], {'unexpected': 1}),
+        (['contexts', 0, 'comparisons', 0, 'raw_mcp', 'structuredContent'], None),
+        (['contexts', 0, 'comparisons', 0, 'raw_mcp', 'isError'], 0),
+        (['contexts', 0, 'comparisons', 0, 'output', 'raw_output', 'is_error'], 0),
         (['contexts', 0, 'comparisons', 0, 'output', 'blocks', 0, 'text'], 'wrong'),
         (['contexts', 0, 'comparisons', 1], baseline['contexts'][0]['comparisons'][0]),
     ]
@@ -70,4 +75,12 @@ if __name__ == '__main__':
         except (KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
         raise RuntimeError('Missing native schema accepted')
-    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases) + 4, 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))
+    candidate = copy.deepcopy(baseline)
+    del candidate['contexts'][0]['comparisons'][0]['output']['raw_output']['structured_content']
+    try:
+        verify(candidate)
+    except (KeyError, TypeError, ValueError, IndexError, StopIteration):
+        pass
+    else:
+        raise RuntimeError('Missing embedded structured-content field accepted')
+    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases) + 5, 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))

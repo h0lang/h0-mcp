@@ -54,12 +54,12 @@ def verify(report):
             need(item['input'] == value and item['tool'] == name and item['input_utf8_bytes'] == len(raw_bytes), 'Changed case or input length')
             need(item['expected'] == expected, 'Wrong independent reference')
             result = item['raw_mcp']
-            need(result['content'] == [{'type': 'text', 'text': expected}] and result['isError'] is False and result['resultType'] == 'complete', 'Wrong raw MCP result')
+            need(result == {'content': [{'type': 'text', 'text': expected}], 'isError': False, 'resultType': 'complete'} and result['isError'] is False, 'Wrong raw MCP result')
             output = item['output']
             need(output['is_error'] is False and output['tool_name'] == name, 'Wrong converted result status')
             need(output['raw_input'] == {'args': [], 'kwargs': {'input': value}}, 'Wrong converted arguments')
             embedded = output['raw_output']
-            need(embedded['content'] == [{'type': 'text', 'text': expected, 'annotations': None, 'meta': None}] and embedded['is_error'] is False and embedded['result_type'] == 'complete', 'Wrong converted raw_output')
+            need(embedded == {'meta': None, 'content': [{'type': 'text', 'text': expected, 'annotations': None, 'meta': None}], 'structured_content': None, 'is_error': False, 'result_type': 'complete'} and embedded['is_error'] is False, 'Wrong converted raw_output')
             # In this pinned adapter/core combination the visible text is a model
             # representation of CallToolResult, not the bare hash/Base64 value.
             text = "meta=None content=[TextContent(type='text', text=" + repr(expected) + ", annotations=None, meta=None)] structured_content=None is_error=False result_type='complete'"
