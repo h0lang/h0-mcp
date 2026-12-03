@@ -31,7 +31,12 @@ func TestMain(m *testing.M) {
 }
 
 func TestNativeNonzeroExitRejectedAfterValidResponses(t *testing.T) {
-	t.Setenv("H0_REPLAY_TEST_NATIVE_WRAPPER", nativeFixture(t))
+	fixture, stageErr := stageNative(nativeFixture(t))
+	if stageErr != nil {
+		t.Fatal(stageErr)
+	}
+	defer fixture.Close()
+	t.Setenv("H0_REPLAY_TEST_NATIVE_WRAPPER", fixture.Path)
 	var result report
 	err := sessionTrial(&result, 1, []string{"valid responses before exit17"}, os.Args[0])
 	if len(result.Comparisons) != 2 || result.PingChecks != 1 || len(result.Sessions) != 1 {
