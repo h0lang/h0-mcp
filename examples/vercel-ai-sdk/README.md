@@ -38,4 +38,6 @@ The standard-library Python verifier checks every expected input, recomputes Bas
 
 ## Scope
 
+The regression script also rejects 32 invalid result-flag cases: boolean true, a string, integer zero and null, each placed in matching wire/converted results or only the converted result, independently in all four sessions. A successful wire result may omit `isError` or use exactly boolean false; the converted SDK result must use exactly boolean false.
+
 All four `client.close()` calls completed in the measured run, and the Node replay exited 0 with empty stderr. Native child exit codes and OS-level reaping were not independently inspected. This is local stdio interoperability, not a production HTTP deployment, full MCP conformance, modern protocol-feature coverage, model performance, token savings, framework endorsement or outside adoption. Other operating systems and dependency versions are not established by this test.

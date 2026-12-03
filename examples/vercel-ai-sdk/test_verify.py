@@ -12,10 +12,11 @@ original=json.loads(baseline.read_text(encoding='utf-8'))
 work=Path(__file__).resolve().parent/'.verify-regression-work'/uuid.uuid4().hex
 work.mkdir(parents=True,exist_ok=False)
 
-def reject(name,mutate,error_message):
+def reject(name,mutate,error_message,whole_session=False):
     for index in range(len(original['sessions'])):
         changed=copy.deepcopy(original)
-        mutate(changed['sessions'][index]['traffic'])
+        session=changed['sessions'][index]
+        mutate(session if whole_session else session['traffic'])
         negative=work/(name+'-'+str(index)+'.json')
         negative.write_text(json.dumps(changed,ensure_ascii=False),encoding='utf-8')
         try:
@@ -48,4 +49,16 @@ reject('initialized-with-id-and-reply',notification_request,'Invalid initialized
 reject('missing-request-id',missing_request_id,'Invalid request envelope')
 reject('response-with-method',response_method,'Invalid response envelope')
 reject('response-with-result-and-error',ambiguous_response,'Invalid response envelope')
-print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20}))
+
+def invalid_flag(session,value,wire):
+    if wire:
+        traffic=session['traffic']
+        call=next(r['message'] for r in traffic if r['direction']=='sent' and r['message']['method']=='tools/call')
+        reply=next(r['message'] for r in traffic if r['direction']=='received' and r['message']['id']==call['id'])
+        reply['result']['isError']=value
+    session['comparisons'][0]['actual']['isError']=value
+
+for index,value in enumerate([True,'false',0,None]):
+    for wire in [True,False]:
+        reject('invalid-error-flag-'+str(index)+'-'+str(wire),lambda s:invalid_flag(s,value,wire),'Native result mismatch' if wire else 'Converted result differs from wire/default error flag',whole_session=True)
+print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32}))

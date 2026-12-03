@@ -53,9 +53,9 @@ def verify(path):
             require(wire['params']=={'name':name,'arguments':{'input':value}},'Tool input mismatch')
             require(row['tool']==name and row['input']==value and row['input_utf8_bytes']==len(data) and row['expected']==expected,'Reference inventory mismatch')
             result=replies[wire['id']]['result']
-            require(result.get('isError') is not True and result['content']==[{'type':'text','text':expected}],'Native result mismatch')
+            require(('isError' not in result or result['isError'] is False) and result['content']==[{'type':'text','text':expected}],'Native result mismatch')
             # The SDK schema supplies the documented optional error flag as false.
-            require(row['actual']=={**result,'isError':result.get('isError',False)},'Converted result differs from wire/default error flag')
+            require(row['actual'].get('isError') is False and row['actual']=={**result,'isError':result.get('isError',False)},'Converted result differs from wire/default error flag')
             count+=1
     require(count==48 and report['reference_comparisons']==48,'Incomplete count')
     return count
