@@ -25,16 +25,19 @@ $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
 if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }
 if ((Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash -ine '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1') { throw 'Native binary SHA-256 mismatch' }
-$null = New-Item -ItemType Directory -Force -Path $CacheRoot
-$cache = (Resolve-Path -LiteralPath $CacheRoot).Path
-$work = Join-Path $cache ([guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Force -Path $work, (Join-Path $work 'tmp'), (Join-Path $cache 'module-cache'), (Join-Path $cache 'build-cache'), (Join-Path $cache 'gopath')
-$env:TEMP = Join-Path $work 'tmp'
+$cache = $CacheRoot
+$work = Resolve-DestinationOnD (Join-Path $cache ([guid]::NewGuid().ToString('N')))
+$temporary = Resolve-DestinationOnD (Join-Path $work 'tmp')
+$moduleCache = Resolve-DestinationOnD (Join-Path $cache 'module-cache')
+$buildCache = Resolve-DestinationOnD (Join-Path $cache 'build-cache')
+$goPath = Resolve-DestinationOnD (Join-Path $cache 'gopath')
+$null = New-Item -ItemType Directory -Force -Path $cache, $work, $temporary, $moduleCache, $buildCache, $goPath
+$env:TEMP = $temporary
 $env:TMP = $env:TEMP
 $env:GOTMPDIR = $env:TEMP
-$env:GOMODCACHE = Join-Path $cache 'module-cache'
-$env:GOCACHE = Join-Path $cache 'build-cache'
-$env:GOPATH = Join-Path $cache 'gopath'
+$env:GOMODCACHE = $moduleCache
+$env:GOCACHE = $buildCache
+$env:GOPATH = $goPath
 $env:GOENV = 'off'
 $env:GOTOOLCHAIN = 'local'
 $env:GOTELEMETRY = 'off'

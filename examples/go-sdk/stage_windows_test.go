@@ -156,6 +156,30 @@ func TestCacheRootJunctionOutsideDRejectedBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestCacheChildJunctionsOutsideDRejectedBeforeWriting(t *testing.T) {
+	fixture := nativeFixture(t)
+	for _, child := range []string{"module-cache", "build-cache", "gopath"} {
+		t.Run(child, func(t *testing.T) {
+			cache := t.TempDir()
+			junction := filepath.Join(cache, child)
+			create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_JUNCTION -Target 'C:\Windows' | Out-Null`)
+			create.Env = append(os.Environ(), "H0_TEST_JUNCTION="+junction)
+			if output, err := create.CombinedOutput(); err != nil {
+				t.Fatalf("create owned D: child junction: %s %v", output, err)
+			}
+			command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
+			output, err := command.CombinedOutput()
+			if err == nil || !strings.Contains(string(output), "CacheRoot target must stay on D:") {
+				t.Fatalf("unexpected result: %s %v", output, err)
+			}
+			entries, err := os.ReadDir(cache)
+			if err != nil || len(entries) != 1 || entries[0].Name() != child {
+				t.Fatal("cache output created before child validation")
+			}
+		})
+	}
+}
+
 func TestMutablePathNegativeControl(t *testing.T) {
 	source := nativeFixture(t)
 	blob, err := os.ReadFile(source)
