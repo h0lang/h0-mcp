@@ -11,7 +11,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if native := os.Getenv("H0_REPLAY_TEST_NATIVE_WRAPPER"); native != "" {
+	if len(os.Args) > 1 && os.Args[1] == "--h0-owned-native-exit-wrapper" {
+		native := os.Getenv("H0_REPLAY_TEST_NATIVE_WRAPPER")
+		if native == "" {
+			os.Exit(94)
+		}
 		child := exec.Command(native)
 		child.Stdin = os.Stdin
 		child.Stdout = os.Stdout
@@ -21,7 +25,11 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(17)
 	}
-	if marker := os.Getenv("H0_REPLAY_TEST_SHADOW"); marker != "" {
+	if len(os.Args) > 1 && os.Args[1] == "--h0-owned-shadow" {
+		marker := os.Getenv("H0_REPLAY_TEST_SHADOW")
+		if marker == "" {
+			os.Exit(94)
+		}
 		if err := os.WriteFile(marker, []byte("owned replacement executed"), 0600); err != nil {
 			os.Exit(92)
 		}
@@ -38,7 +46,7 @@ func TestNativeNonzeroExitRejectedAfterValidResponses(t *testing.T) {
 	defer fixture.Close()
 	t.Setenv("H0_REPLAY_TEST_NATIVE_WRAPPER", fixture.Path)
 	var result report
-	err := sessionTrial(&result, 1, []string{"valid responses before exit17"}, os.Args[0])
+	err := sessionTrial(&result, 1, []string{"valid responses before exit17"}, os.Args[0], "--h0-owned-native-exit-wrapper")
 	if len(result.Comparisons) != 2 || result.PingChecks != 1 || len(result.Sessions) != 1 {
 		t.Fatalf("native protocol did not complete: %+v %v", result, err)
 	}
@@ -256,7 +264,7 @@ func TestMutablePathNegativeControl(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "replacement.txt")
 	t.Setenv("H0_REPLAY_TEST_SHADOW", marker)
 	var second report
-	if err := sessionTrial(&second, 2, []string{"second"}, path); err == nil {
+	if err := sessionTrial(&second, 2, []string{"second"}, path, "--h0-owned-shadow"); err == nil {
 		t.Fatal("mutable-path replacement unexpectedly spoke MCP")
 	}
 	if got, err := os.ReadFile(marker); err != nil || string(got) != "owned replacement executed" {

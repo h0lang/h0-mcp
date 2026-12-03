@@ -51,7 +51,7 @@ $typeBuilder = $module.DefineType('EnvironmentRestore', [Reflection.TypeAttribut
 $method = $typeBuilder.DefinePInvokeMethod('Set', 'kernel32.dll', 'SetEnvironmentVariableW', [Reflection.MethodAttributes]::Public -bor [Reflection.MethodAttributes]::Static -bor [Reflection.MethodAttributes]::PinvokeImpl, [Reflection.CallingConventions]::Standard, [bool], [type[]]@([string], [string]), [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
 $method.SetImplementationFlags($method.GetMethodImplementationFlags() -bor [Reflection.MethodImplAttributes]::PreserveSig)
 $restoreNative = $typeBuilder.CreateType()
-$environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY', 'APPDATA', 'LOCALAPPDATA', 'TEST_TELEMETRY_DIR')
+$environmentNames = @('TEMP', 'TMP', 'GOTMPDIR', 'GOMODCACHE', 'GOCACHE', 'GOPATH', 'GOENV', 'GOWORK', 'GOFLAGS', 'GO111MODULE', 'GOTOOLCHAIN', 'GOTELEMETRY', 'H0_TEST_BINARY', 'APPDATA', 'LOCALAPPDATA', 'TEST_TELEMETRY_DIR', 'H0_REPLAY_TEST_NATIVE_WRAPPER', 'H0_REPLAY_TEST_SHADOW')
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 $locationPushed = $false
@@ -70,6 +70,8 @@ $env:GOTOOLCHAIN = 'local'
 $env:APPDATA = $appData
 $env:LOCALAPPDATA = $localAppData
 Remove-Item -LiteralPath Env:TEST_TELEMETRY_DIR -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath Env:H0_REPLAY_TEST_NATIVE_WRAPPER -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath Env:H0_REPLAY_TEST_SHADOW -ErrorAction SilentlyContinue
 Push-Location -LiteralPath $PSScriptRoot
 $locationPushed = $true
     & $go telemetry off

@@ -69,10 +69,10 @@ func run(r *report) error {
 	return nil
 }
 
-func sessionTrial(r *report, number int, cases []string, binary string) (err error) {
+func sessionTrial(r *report, number int, cases []string, binary string, arguments ...string) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, binary)
+	command := exec.CommandContext(ctx, binary, arguments...)
 	command.WaitDelay = 3 * time.Second
 	client := mcp.NewClient(&mcp.Implementation{Name: "h0-localagi-sdk-trial", Version: "0.1.0"}, nil)
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: command}, nil)

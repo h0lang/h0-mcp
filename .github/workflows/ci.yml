@@ -88,6 +88,7 @@ jobs:
       - name: Test LangChain trace proxy failure handling
         run: python -B examples/langchain/test_trace_proxy.py
       - name: Verify Go SDK replay on Windows
+        id: go_sdk_replay
         shell: pwsh
         timeout-minutes: 12
         run: |
@@ -121,10 +122,13 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe' -OutFile $binary
           & .\examples\go-sdk\replay.ps1 -Binary $binary -CacheRoot $cacheRoot
           if ($LASTEXITCODE -ne 0) { throw 'Go SDK replay failed' }
+          $reports = @(Get-ChildItem -LiteralPath $cacheRoot -Directory | Where-Object { $_.Name -match '^[0-9a-f]{32}$' } | ForEach-Object { Join-Path $_.FullName 'trial-result.json' } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+          if ($reports.Count -ne 1) { throw 'Expected exactly one current invocation report' }
+          "result-path=$($reports[0])" | Out-File -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@v4
         with:
           name: h0-go-sdk-replay-windows-x64
-          path: D:\h0-go-sdk-ci-*\*\trial-result.json
+          path: ${{ steps.go_sdk_replay.outputs.result-path }}
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
