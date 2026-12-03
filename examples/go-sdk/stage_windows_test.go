@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -883,5 +885,61 @@ try {
 	command.Env = append(os.Environ(), "H0_RACE_SOURCE="+source, "H0_RACE_TEST="+directory)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("checked-root race regression: %s %v", output, err)
+	}
+}
+
+func TestLegacySinglePathAndWorkRootOptionCLI(t *testing.T) {
+	fixture := nativeFixture(t)
+	clientDirectory := t.TempDir()
+	nativeDirectory := t.TempDir()
+	client := filepath.Join(clientDirectory, "trial.exe")
+	blob, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nativeDirectory, "-h0-mcp.exe"), blob, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Real old-parser control: it consumes the legacy filename as a flag.
+	old := flag.NewFlagSet("old", flag.ContinueOnError)
+	old.SetOutput(io.Discard)
+	old.String("work-root", "", "")
+	if err := old.Parse([]string{"-h0-mcp.exe"}); err == nil || !strings.Contains(err.Error(), "flag provided but not defined") {
+		t.Fatal("old parser negative did not reproduce", err)
+	}
+	if output, err := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-o", client, ".").CombinedOutput(); err != nil {
+		t.Fatalf("compile real SDK client: %s %v", output, err)
+	}
+	for _, mode := range []string{"legacy", "work-root"} {
+		t.Run(mode, func(t *testing.T) {
+			args := []string{"-h0-mcp.exe"}
+			root := filepath.Join(clientDirectory, ".h0-go-sdk-replay-cache")
+			if mode == "work-root" {
+				root = filepath.Join(nativeDirectory, "selected root")
+				args = []string{"--work-root", root, "-h0-mcp.exe"}
+			}
+			command := exec.Command(client, args...)
+			command.Dir = nativeDirectory
+			output, err := command.CombinedOutput()
+			if err != nil {
+				t.Fatalf("real CLI %s: %s %v", mode, output, err)
+			}
+			var result report
+			if err := json.Unmarshal(output, &result); err != nil {
+				t.Fatal(err)
+			}
+			if !result.Passed || len(result.Comparisons) != 24 || result.PingChecks != 12 || len(result.Sessions) != 2 {
+				t.Fatalf("incomplete CLI result: %+v", result)
+			}
+			for _, session := range result.Sessions {
+				if session["native_exited"] != true || session["native_exit_code"] != float64(0) {
+					t.Fatal("CLI native child exit missing", session)
+				}
+			}
+			files, err := filepath.Glob(filepath.Join(root, "h0-native-*", "h0-mcp.exe"))
+			if err != nil || len(files) == 0 {
+				t.Fatal("CLI ignored staging folder", err)
+			}
+		})
 	}
 }
