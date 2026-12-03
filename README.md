@@ -77,6 +77,23 @@ The Windows checksum is pinned to this release. The release also publishes [SHA2
 
 The server communicates through stdin and stdout. An interactive launch waits for MCP messages; it does not open a browser or listen on a network port.
 
+### Recorded client replays
+
+Choose an existing SDK example for its recorded environment. These are H0-owned tests, not framework endorsements or evidence of outside adoption. Client runtimes and dependencies are separate from the native server. Follow each guide for pinned versions, setup and limitations.
+
+| Client | Recorded scope | Guide |
+| --- | --- | --- |
+| Google ADK | Windows x64 SDK tool calls, no model | [ADK replay](examples/google-adk/native_stdio_trial.py) and [setup below](#google-adk) |
+| LangChain (Python) | Windows x64 adapter/tool calls, no model | [LangChain guide](examples/langchain/README.md) |
+| Go MCP SDK | Windows x64 SDK calls and child-process checks, no model | [Go SDK guide](examples/go-sdk/README.md) |
+| LangChain.js | Windows x64 converted-tool calls, no model | [LangChain.js guide](examples/langchain-js/README.md) |
+| Pydantic AI | Windows x64 toolset calls, no model; separate Linux x64 companion | [Windows guide](examples/pydantic-ai/README.md) and [Linux scope](examples/pydantic-ai/LINUX.md) |
+| Vercel AI SDK | Windows x64 converted-tool calls, no model | [Vercel AI SDK guide](examples/vercel-ai-sdk/README.md) |
+| LlamaIndex | Windows x64 FunctionTool calls, no model | [LlamaIndex guide](examples/llamaindex/README.md) |
+| OpenAI Agents SDK | Windows x64 direct SDK calls and a separate prompt-guided local-model task | [OpenAI Agents guide](examples/openai-agents/README.md) |
+
+The OpenAI Agents final-format revision recorded two local-model attempts: one failed and one succeeded. It does not establish a reliability rate or unprompted tool selection. SDK-only rows do not establish agent/model behavior. The separate Goose section below records its local-model trial.
+
 ### Claude Code and GitHub Copilot CLI
 
 After [verifying the released executable](#install-a-released-executable), run the commands for your installed client from the directory containing the executable. Both examples register the server in your user configuration so it is available across projects.
