@@ -327,10 +327,10 @@ def run_replay(args, output, native, verified_digest, verified_size, terminal_sh
             proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
         proof_descriptor = None
         try:
-            with (output / "proof.json").open("x", encoding="utf-8") as evidence:
+            with (output / "proof.json").open("xb") as evidence:
                 proof_descriptor = os.dup(evidence.fileno())
                 provisional = dict(proof, passed=False, completed=False)
-                evidence.write(json.dumps(provisional, indent=2) + "\n")
+                evidence.write((json.dumps(provisional, indent=2) + "\n").encode("utf-8"))
                 evidence.flush()
             # The owned CLI commits its terminal decision after the first writer closes.
             # The duplicate descriptor retains the newly created file without reopening its path.
