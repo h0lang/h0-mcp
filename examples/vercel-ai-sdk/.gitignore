@@ -6,3 +6,4 @@ config/
 local/
 cache/
 npm-prefix/
+.verify-regression-work/

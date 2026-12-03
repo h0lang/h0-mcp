@@ -23,6 +23,12 @@ def verify(path):
         require(len(ids)==len(set(ids)) and len(received)==len(ids),'Missing or duplicate responses')
         require([m['id'] for m in received]==ids and all(m['jsonrpc']=='2.0' for m in sent+received),'Wire identity/order mismatch')
         replies={m['id']:m for m in received}
+        ordered=[]
+        for message in sent:
+            ordered.append({'direction':'sent','message':message})
+            if 'id' in message:
+                ordered.append({'direction':'received','message':replies[message['id']]})
+        require(session['traffic']==ordered,'Handshake/call response ordering mismatch')
         if prefix:
             require(replies[sent[0]['id']]['error']['code']==-32601,'Legacy fallback not exercised')
         initialize=next(m for m in sent if m['method']=='initialize')

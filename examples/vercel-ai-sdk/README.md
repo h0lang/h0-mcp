@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Independent verification failed' }
 
 The result path must be new. The replay writes UTF-8 JSON directly and uses exclusive file creation. Keep the executable and example files unchanged during execution. The small transport wrapper observes the documented SDK transport interface; SDK packages and native wire messages are not rewritten. The result records sent requests, received responses and converted tool results. SDK schema conversion supplies `isError: false` when the native response omits that optional field.
 
-The standard-library Python verifier checks every expected input, recomputes Base64/SHA-256 independently of the server, verifies response IDs and handshake traffic, and compares converted results with the wire result plus the SDK's default error flag. It rejects missing sessions, matching-but-wrong expected/actual values and the wrong native release. It also works with `python -O -B`.
+The standard-library Python verifier checks every expected input, recomputes Base64/SHA-256 independently of the server, verifies response IDs and ordering in the original handshake/call traffic, and compares converted results with the wire result plus the SDK's default error flag. It rejects missing sessions, matching-but-wrong expected/actual values, reordered negotiation and the wrong native release. It also works with `python -O -B`. Run `python -B test_verify.py results.json` to check the real baseline and a reordered-negotiation regression. That regression retains its input under `.verify-regression-work` beside the script.
 
 ## Scope
 
