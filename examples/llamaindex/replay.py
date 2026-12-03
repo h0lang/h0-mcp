@@ -22,7 +22,8 @@ asyncio.set_event_loop(LOOP)
 # The SDK replay does not need network access. Fail visibly if it tries it.
 network_attempts = []
 def audit(event, args):
-    if event in ('socket.connect', 'socket.connect_ex', 'socket.getaddrinfo'):
+    if event in ('socket.connect', 'socket.connect_ex', 'socket.getaddrinfo',
+                 'socket.gethostbyname', 'socket.gethostbyaddr', 'socket.getnameinfo'):
         network_attempts.append(event)
         raise RuntimeError('Network access is outside this local replay: ' + event)
 sys.addaudithook(audit)

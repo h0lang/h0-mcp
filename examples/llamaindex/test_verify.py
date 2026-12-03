@@ -43,6 +43,15 @@ if __name__ == '__main__':
         (['contexts', 0, 'comparisons', 0, 'output', 'blocks', 0, 'text'], 'wrong'),
         (['contexts', 0, 'comparisons', 1], baseline['contexts'][0]['comparisons'][0]),
     ]
+    for index, original in enumerate(baseline['contexts'][0]['native_discovery']['tools']):
+        base = ['contexts', 0, 'native_discovery', 'tools', index]
+        required = original['inputSchema']['required'][0]
+        cases.extend([(base + ['inputSchema'], {}),
+            (base + ['inputSchema', 'required'], []),
+            (base + ['inputSchema', 'properties', required, 'type'], 'number')])
+        converted_base = ['contexts', 0, 'converted_tools', index, 'function', 'parameters']
+        cases.extend([(converted_base + ['required'], []),
+            (converted_base + ['properties', required, 'type'], 'number')])
     for path, value in cases:
         candidate = copy.deepcopy(baseline)
         mutate(candidate, path, value)
@@ -51,4 +60,13 @@ if __name__ == '__main__':
         except (KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
         raise RuntimeError('Malformed report accepted: ' + repr(path))
-    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases), 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))
+    # Deleting a required native schema must fail as well as replacing it.
+    for index in range(4):
+        candidate = copy.deepcopy(baseline)
+        del candidate['contexts'][0]['native_discovery']['tools'][index]['inputSchema']
+        try:
+            verify(candidate)
+        except (KeyError, TypeError, ValueError, IndexError, StopIteration):
+            continue
+        raise RuntimeError('Missing native schema accepted')
+    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases) + 4, 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))

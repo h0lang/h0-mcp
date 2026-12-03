@@ -10,6 +10,8 @@ NATIVE_SHA = '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1'
 VERSIONS = {'llama-index-tools-mcp': '0.7.0', 'llama-index-core': '0.14.26', 'mcp': '2.3.0'}
 INPUTS = ['', 'H0 native', 'line1\nline2\r\tend', '한글 😀 "quoted" \\ path', 'zero\0byte', 'H0' * 2048]
 NAMES = ['h0_base64', 'h0_cabi_layout', 'h0_merkle_root', 'h0_sha256']
+PARAMETERS = {'h0_base64': 'input', 'h0_sha256': 'input',
+              'h0_merkle_root': 'source', 'h0_cabi_layout': 'fields'}
 
 
 def need(value, message):
@@ -35,12 +37,15 @@ def verify(report):
         converted = context['converted_tools']
         need(sorted(t['name'] for t in native) == NAMES, 'Wrong native inventory')
         need(sorted(t['function']['name'] for t in converted) == NAMES, 'Wrong converted inventory')
+        for original in native:
+            param = PARAMETERS[original['name']]
+            need(original['inputSchema'] == {'type': 'object', 'properties': {param: {'type': 'string'}}, 'required': [param]}, 'Wrong native input schema')
         for tool in converted:
             original = next(t for t in native if t['name'] == tool['function']['name'])
             need(tool['type'] == 'function' and tool['function']['description'] == original['description'], 'Changed descriptor')
-            if original['name'] in ('h0_base64', 'h0_sha256'):
-                schema = tool['function']['parameters']
-                need(schema['type'] == 'object' and schema['required'] == ['input'] and schema['properties']['input']['type'] == 'string', 'Wrong converted input schema')
+            param = PARAMETERS[original['name']]
+            schema = tool['function']['parameters']
+            need(schema == {'type': 'object', 'required': [param], 'properties': {param: {'description': '', 'title': param.title(), 'type': 'string'}}}, 'Wrong converted input schema')
         need(len(context['comparisons']) == 12, 'Wrong per-context call count')
         for index, (value, name) in enumerate((v, n) for v in INPUTS for n in ('h0_base64', 'h0_sha256')):
             item = context['comparisons'][index]

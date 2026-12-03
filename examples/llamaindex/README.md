@@ -34,6 +34,8 @@ if ($LASTEXITCODE -ne 0) { throw 'venv creation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'dependency installation failed' }
 .\.venv\Scripts\python.exe -B replay.py .\h0-mcp-windows-x64.exe .\results.json
 if ($LASTEXITCODE -ne 0) { throw 'native replay failed; retain its evidence' }
+.\.venv\Scripts\python.exe -B test_network_guard.py
+if ($LASTEXITCODE -ne 0) { throw 'network audit controls failed' }
 py -3.12 -B verify.py results.json
 if ($LASTEXITCODE -ne 0) { throw 'report verification failed' }
 py -3.12 -B test_verify.py results.json
@@ -42,9 +44,9 @@ if ($LASTEXITCODE -ne 0) { throw 'negative controls failed' }
 
 On this project, use a D-drive task directory for the checkout and all paths above. The replay checks the native image against SHA-256 `444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1` before execution and after completion. This is a trusted caller's initial-file identity check, not a guarantee against hostile concurrent file replacement.
 
-The report path must be new; an existing report is not overwritten. The script prepares Windows asyncio's standard wake-up socketpair before installing an audit hook that rejects subsequent socket connections and hostname lookups during SDK imports and replay. Dependency installation requires network access separately. This hook is a local observation guard, not an operating-system sandbox.
+The report path must be new; an existing report is not overwritten. The script prepares Windows asyncio's standard wake-up socketpair before installing an audit hook that rejects subsequent socket connections and the CPython getaddrinfo, gethostbyname, gethostbyname_ex, gethostbyaddr and getnameinfo resolver APIs during SDK imports and replay. The separate test exercises these five resolver APIs plus connect and connect_ex; rejection occurs before lookup or connection. Dependency installation requires network access separately. This hook is a local observation guard, not an operating-system sandbox.
 
-The SDK is invoked directly; no model or Agent is instantiated. The original measured process received a filtered environment without API credentials. Run this fixture in a clean environment when reproducing it. The offline verifier and its 28 malformed-report controls require only the Python standard library, perform no SDK or native execution, and also work with Python optimization enabled. Two additional synthetic patch-version metadata controls check that the verifier does not reject another final Python 3.12 patch version.
+The SDK is invoked directly; no model or Agent is instantiated. The original measured process received a filtered environment without API credentials. Run this fixture in a clean environment when reproducing it. The offline verifier and its 52 malformed-report controls require only the Python standard library, perform no SDK or native execution, and also work with Python optimization enabled. Native input schemas for all four tools and their converted required string parameters are checked. Two additional synthetic patch-version metadata controls check that the verifier does not reject another final Python 3.12 patch version. The separate network-guard test imports the installed SDK but does not launch a native server or model.
 
 Development initially exposed two fixture mistakes: the first network guard rejected Python's own wake-up socketpair, and the second used obsolete camelCase SDK Python attributes. Those failed runs were retained separately; the corrected run uses the SDK's snake_case attributes. Neither failed run is counted among the 48 passing comparisons.
 
