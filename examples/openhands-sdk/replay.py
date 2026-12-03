@@ -57,12 +57,22 @@ def reap_owned_children(children, grace_seconds=10):
 
 
 @contextmanager
-def observe_cycle(children, cycles):
+def observe_cycle(children, cycles, checks, grace_seconds=10):
     start = len(children)
     try:
         yield
     finally:
-        cycles.append(list(children[start:]))
+        group = list(children[start:])
+        cycles.append(group)
+        deadline = time.monotonic() + grace_seconds
+        while len(group) == 1 and group[0].poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        exit_codes = [child.poll() for child in group]
+        verified = len(group) == 1 and exit_codes == [0]
+        checks.append({"observed_children": len(group), "exit_codes": exit_codes,
+                       "verified_after_sdk_close": verified,
+                       "verified_before_next_cycle": verified})
+        require(verified, "Owned native child lifecycle verification failed")
 
 
 def main():
@@ -105,6 +115,7 @@ def main():
     sys.addaudithook(audit)
     children = []
     cycle_children = []
+    cycle_checks = []
     expected_cycles = 1 if args.negative else 3
     original_popen = subprocess.Popen
 
@@ -138,7 +149,7 @@ def main():
     failure = None
     try:
         for cycle in range(expected_cycles):
-            with observe_cycle(children, cycle_children), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
+            with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
                                   transport="stdio", cwd=str(output))}, timeout=20) as client:
                 tools = {tool.name: tool for tool in client.tools}
                 require(set(tools) == {"h0_base64", "h0_sha256", "h0_merkle_root", "h0_cabi_layout"},
@@ -168,18 +179,23 @@ def main():
         proof["error"] = {"type": type(error).__name__,
                           "message": str(error) if isinstance(error, ReplayError) else "SDK execution failed"}
     finally:
-        owned_cleanup = reap_owned_children(children)
+        owned_cleanup = reap_owned_children(children, grace_seconds=0 if failure else 10)
         def child_record(child):
             exit_code = child.poll()
             return {"pid": child.pid, "exit": exit_code, "reaped": exit_code is not None}
 
         records = [child_record(child) for child in children]
         cycles = [[child_record(child) for child in group] for group in cycle_children]
-        lifecycle_verified = valid_lifecycles(cycles, expected_cycles, len(records),
-                                             bool(owned_cleanup["forced_pids"]))
+        boundaries_verified = (len(cycle_checks) == expected_cycles and
+                               all(check["verified_before_next_cycle"] for check in cycle_checks))
+        lifecycle_verified = (boundaries_verified and
+                              valid_lifecycles(cycles, expected_cycles, len(records),
+                                               bool(owned_cleanup["forced_pids"])))
         proof["cleanup"] = {"children": records, "cycles": cycles,
                             "cycle_counts": [len(group) for group in cycles],
                             "expected_cycles": expected_cycles,
+                            "boundary_checks": cycle_checks,
+                            "boundary_checks_verified": boundaries_verified,
                             "all_observed_children_reaped": bool(records) and
                             all(child["reaped"] for child in records),
                             "all_observed_children_exit_zero": bool(records) and
