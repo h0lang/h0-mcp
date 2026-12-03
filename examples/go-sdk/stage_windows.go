@@ -25,7 +25,6 @@ func (s *stagedNative) Close() {
 	if s.Path == "" {
 		return
 	}
-	path := s.Path
 	s.Path = ""
 	if s.file != nil {
 		s.file.Close()
@@ -35,9 +34,8 @@ func (s *stagedNative) Close() {
 		s.directory.Close()
 		s.directory = nil
 	}
-	// Remove only our known file and empty directory, never a recursive tree.
-	os.Remove(path)
-	os.Remove(filepath.Dir(path))
+	// Retain staged artifacts with the replay cache for inspection. Never remove
+	// a pathname here: creation may have failed or its entry may be replaced.
 }
 
 func readLocked(path string, directory bool) (*os.File, error) {

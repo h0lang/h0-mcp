@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,8 +90,69 @@ func TestStagedImageRemainsProtectedAcrossSessions(t *testing.T) {
 		t.Fatal("owned replacement executed")
 	}
 	staged.Close()
-	if _, err := os.Stat(directory); !os.IsNotExist(err) {
-		t.Fatal("owned staging directory was not removed")
+	if _, err := os.Stat(directory); err != nil {
+		t.Fatal("staging directory was not retained")
+	}
+}
+
+func TestCleanupPreservesUnownedAndReplacementFiles(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "h0-mcp.exe")
+	content := []byte("foreign file")
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	staged := &stagedNative{Path: path}
+	staged.Close()
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(content) {
+		t.Fatal("cleanup changed an unowned file")
+	}
+	staged, err := stageNative(nativeFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path = staged.Path
+	staged.Close()
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	staged.Close()
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(content) {
+		t.Fatal("repeated cleanup changed a replacement")
+	}
+}
+
+func TestCacheRootOutsideDRejectedBeforeWriting(t *testing.T) {
+	fixture := nativeFixture(t)
+	cache := `C:\h0-cache-must-not-exist-` + filepath.Base(t.TempDir())
+	command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "CacheRoot must be on D:") {
+		t.Fatalf("unexpected result: %s %v", output, err)
+	}
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatal("rejected C: cache destination exists")
+	}
+}
+
+func TestCacheRootJunctionOutsideDRejectedBeforeWriting(t *testing.T) {
+	fixture := nativeFixture(t)
+	directory := t.TempDir()
+	junction := filepath.Join(directory, "junction")
+	create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_JUNCTION -Target 'C:\Windows' | Out-Null`)
+	create.Env = append(os.Environ(), "H0_TEST_JUNCTION="+junction)
+	if output, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("create owned D: junction: %s %v", output, err)
+	}
+	leaf := "h0-cache-must-not-exist-" + filepath.Base(directory)
+	cache := filepath.Join(junction, leaf)
+	command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "CacheRoot target must stay on D:") {
+		t.Fatalf("unexpected result: %s %v", output, err)
+	}
+	if _, err := os.Stat(filepath.Join(`C:\Windows`, leaf)); !os.IsNotExist(err) {
+		t.Fatal("rejected junction target cache exists")
 	}
 }
 

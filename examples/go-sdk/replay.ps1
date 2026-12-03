@@ -4,6 +4,23 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+function Resolve-DestinationOnD([string]$Path) {
+    $full = [IO.Path]::GetFullPath($Path)
+    if ([IO.Path]::GetPathRoot($full) -ine 'D:\') { throw 'CacheRoot must be on D:' }
+    $effective = 'D:\'
+    foreach ($part in $full.Substring(3).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
+        $effective = Join-Path $effective $part
+        if (Test-Path -LiteralPath $effective) {
+            $item = Get-Item -LiteralPath $effective -Force
+            if (-not $item.PSIsContainer) { throw 'CacheRoot must be a directory' }
+            $target = $item.ResolveLinkTarget($true)
+            if ($null -ne $target) { $effective = $target.FullName }
+            if ([IO.Path]::GetPathRoot($effective) -ine 'D:\') { throw 'CacheRoot target must stay on D:' }
+        }
+    }
+    return $effective
+}
+$CacheRoot = Resolve-DestinationOnD $CacheRoot
 $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
 if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }
