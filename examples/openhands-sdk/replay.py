@@ -206,21 +206,26 @@ def publish_proof(output, proof, observer, terminal_shutdown):
         proof["completed"] = False
         proof["passed"] = False
         proof["error"] = {"type": "KeyboardInterrupt", "message": "Replay interrupted"}
-    proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
-    proof["terminal_shutdown_sigint_sealed"] = observer["sealed"] and terminal_shutdown
-    proof["cancellation_decision_committed"] = observer["sealed"]
-    proof["finalization_complete"] = True
-    data = (json.dumps(proof, indent=2) + "\n").encode("utf-8")
-    pending = output / "proof.pending.json"
-    with pending.open("xb") as evidence:
-        remaining = memoryview(data)
-        while remaining:
-            count = os.write(evidence.fileno(), remaining)
-            require(count > 0, "Proof publication failed")
-            remaining = remaining[count:]
-        os.fsync(evidence.fileno())
-    # The canonical path remains a failure until the full candidate is synced.
-    os.replace(pending, output / "proof.json")
+    try:
+        proof["deferred_sigint_count_before_write"] = observer["deferred_sigint_count"]
+        proof["terminal_shutdown_sigint_sealed"] = observer["sealed"] and terminal_shutdown
+        proof["cancellation_decision_committed"] = observer["sealed"]
+        proof["finalization_complete"] = True
+        data = (json.dumps(proof, indent=2) + "\n").encode("utf-8")
+        pending = output / "proof.pending.json"
+        with pending.open("xb") as evidence:
+            remaining = memoryview(data)
+            while remaining:
+                count = os.write(evidence.fileno(), remaining)
+                require(count > 0, "Proof publication failed")
+                remaining = remaining[count:]
+            os.fsync(evidence.fileno())
+        # The canonical path remains a failure until the full candidate is synced.
+        os.replace(pending, output / "proof.json")
+    except Exception:
+        if interrupted:
+            raise KeyboardInterrupt
+        raise
     return interrupted
 
 

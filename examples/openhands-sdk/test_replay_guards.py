@@ -232,7 +232,7 @@ class RuntimeStateTests(unittest.TestCase):
 
 
 class PublicationFailureTests(unittest.TestCase):
-    def check_failure(self, kind):
+    def check_failure(self, kind, cancelled=False):
         real_fsync = os.fsync
         sync_count = []
 
@@ -252,8 +252,11 @@ class PublicationFailureTests(unittest.TestCase):
             with replay.native_observer(Path("unused.exe"), []) as state:
                 state["active"] = True
                 state["finalizing"] = True
+                if cancelled:
+                    signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
                 with patch.object(replay.os, target, replacement):
-                    with self.assertRaises((OSError, replay.ReplayError)):
+                    expected_exception = KeyboardInterrupt if cancelled else (OSError, replay.ReplayError)
+                    with self.assertRaises(expected_exception):
                         replay.publish_proof(output, {"passed": True, "completed": True}, state, False)
                 actual = json.loads((output / "proof.json").read_text(encoding="utf-8"))
                 self.assertFalse(actual["passed"])
@@ -262,7 +265,7 @@ class PublicationFailureTests(unittest.TestCase):
                 if kind == "fsync":
                     self.assertEqual(len(sync_count), 2)
                     pending = json.loads((output / "proof.pending.json").read_text(encoding="utf-8"))
-                    self.assertTrue(pending["passed"])
+                    self.assertEqual(pending["passed"], not cancelled)
 
     def test_failed_final_fsync_leaves_provisional_failure(self):
         self.check_failure("fsync")
@@ -272,6 +275,12 @@ class PublicationFailureTests(unittest.TestCase):
 
     def test_zero_length_write_leaves_provisional_failure(self):
         self.check_failure("write")
+
+    def test_cancel_then_sync_failure_preserves_keyboard_interrupt(self):
+        self.check_failure("fsync", cancelled=True)
+
+    def test_cancel_then_replace_failure_preserves_keyboard_interrupt(self):
+        self.check_failure("replace", cancelled=True)
 
 
 if __name__ == "__main__":
