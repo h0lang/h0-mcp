@@ -1,0 +1,9 @@
+node_modules/
+results.json
+h0-mcp-windows-x64.exe
+tmp/
+config/
+local/
+cache/
+npm-prefix/
+.verify-regression-work/

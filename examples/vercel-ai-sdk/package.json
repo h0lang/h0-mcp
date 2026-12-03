@@ -1,0 +1,12 @@
+{
+  "name": "h0-ai-sdk-stdio-replay",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@ai-sdk/mcp": "2.0.109",
+    "zod": "4.1.8"
+  }
+}
