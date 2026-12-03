@@ -1,0 +1,6 @@
+/.venv/
+/h0-mcp.exe
+/positive-output/
+/negative-output/
+/runtime-tmp/
+/pip-cache/

@@ -1,0 +1,71 @@
+# OpenHands SDK stdio replay
+
+This example connects the published OpenHands SDK 1.66.0 to the official h0-mcp v0.1.1 Windows x64 executable. It uses OpenHands `create_mcp_tools`, `MCPToolDefinition.action_from_arguments` and `MCPToolExecutor` through the normal SDK tool invocation path. It does not implement another MCP transport.
+
+The SDK discovers four tools. The replay exercises `h0_base64` and `h0_sha256` against fixed empty-string, `abc` and `H0!` references. Three independent connections produce 18 checked calls. A separate negative run deliberately expects an incorrect Base64 value and must exit 1. Both runs wait for their observed native child processes to be reaped.
+
+This is a deterministic tool-bridge test. It creates no Agent, Conversation or model, requires no model API key, and makes no model API calls. It does not establish model tool selection, autonomous agent behavior, performance superiority or upstream endorsement. The two other tools are discovered and their schemas adapted; this example does not execute them.
+
+## Tested platform and pins
+
+- Windows x64 with Python 3.13.14
+- `openhands-sdk==1.66.0`, with all tested client dependencies pinned in `requirements.txt`
+- h0-mcp v0.1.1 Windows x64, 49,152 bytes
+- Native executable SHA-256: `444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1`
+
+The h0-mcp executable needs no language runtime. The OpenHands client example requires Python and the listed SDK dependencies. Linux and macOS have not been validated by this example.
+
+## Run in PowerShell
+
+Use a writable working directory and enter this example's directory. The output directories must be new; the script never overwrites an existing evidence directory. The following commands place temporary files and pip caches under the current directory.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$env:TEMP = Join-Path (Get-Location) 'runtime-tmp'
+$env:TMP = $env:TEMP
+$env:TMPDIR = $env:TEMP
+$env:PIP_CACHE_DIR = Join-Path (Get-Location) 'pip-cache'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+py -3.13 -B -m venv .venv
+& .\.venv\Scripts\python.exe -B -m pip install --no-compile -r requirements.txt
+if ($LASTEXITCODE -ne 0) { throw 'SDK installation failed' }
+& .\.venv\Scripts\python.exe -B -m pip check
+if ($LASTEXITCODE -ne 0) { throw 'SDK dependency check failed' }
+
+curl.exe --disable --fail --location --proto '=https' --proto-redir '=https' `
+  'https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe' `
+  --output h0-mcp.exe
+if ($LASTEXITCODE -ne 0) { throw 'Native download failed' }
+if ((Get-Item .\h0-mcp.exe).Length -ne 49152 -or `
+    (Get-FileHash .\h0-mcp.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne `
+    '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1') {
+  throw 'Native release checksum or size differs'
+}
+
+& .\.venv\Scripts\python.exe -O -B .\replay.py --server .\h0-mcp.exe --output .\positive-output
+if ($LASTEXITCODE -ne 0) { throw 'Positive replay failed' }
+& .\.venv\Scripts\python.exe -O -B .\replay.py --server .\h0-mcp.exe --output .\negative-output --negative
+if ($LASTEXITCODE -ne 1) { throw 'Negative control did not exit 1' }
+
+$positive = Get-Content .\positive-output\proof.json -Raw | ConvertFrom-Json
+$negative = Get-Content .\negative-output\proof.json -Raw | ConvertFrom-Json
+if (-not $positive.passed -or $positive.calls.Count -ne 18 -or `
+    -not $positive.cleanup.all_observed_children_reaped) { throw 'Positive proof differs' }
+if ($negative.passed -or $negative.calls.Count -ne 1 -or `
+    $negative.error.message -ne 'Intentional reference mismatch' -or `
+    -not $negative.cleanup.all_observed_children_reaped) { throw 'Negative proof differs' }
+```
+
+The positive run prints `PASS`. The negative run prints `FAIL: Intentional reference mismatch`; that failure is expected. Each owned output directory contains `proof.json` and runtime directories. The JSON records SDK module names and hashes, fixed inputs, actual observations, adapted schemas and native child exit states without machine-local filesystem paths.
+
+The replay redirects its process-local runtime/profile/cache settings into the explicit output directory, disables telemetry configuration, and rejects non-loopback Python socket connections. It does not change persistent machine settings. The subprocess observer records owned native PIDs while leaving the real SDK/FastMCP transport intact. Validation uses explicit exceptions and remains active with Python optimization enabled.
+
+## Upstream references
+
+- [OpenHands MCP integration guide](https://docs.openhands.dev/sdk/guides/mcp)
+- [Published SDK 1.66.0](https://pypi.org/project/openhands-sdk/1.66.0/)
+- [OpenHands 1.66.0 MCP tool implementation](https://github.com/OpenHands/software-agent-sdk/blob/v1.66.0/openhands-sdk/openhands/sdk/mcp/tool.py)
+- [h0-mcp release v0.1.1](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.1)
+
+This example is maintained in the H0 repository. It adds no vendor-specific code or server dependency to OpenHands.
