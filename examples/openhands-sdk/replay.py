@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 
 
 class ReplayError(RuntimeError):
@@ -279,6 +280,7 @@ def replay_runtime(output):
     keys = ('TEMP', 'TMP', 'TMPDIR', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'FASTMCP_HOME', 'HF_HOME', 'LOG_DIR', 'OPENHANDS_SUPPRESS_BANNER', 'LOG_LEVEL', 'LOG_TO_FILE', 'LITELLM_LOCAL_MODEL_COST_MAP', 'OTEL_SDK_DISABLED', 'DO_NOT_TRACK')
     previous_environment = {key: os.environ.get(key) for key in keys}
     previous_logging_disable = logging.root.manager.disable
+    previous_tempdir = tempfile.tempdir
     audit_state = {"active": True}
     try:
         for key in ["TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE",
@@ -287,6 +289,7 @@ def replay_runtime(output):
             directory = output / "runtime" / key.lower()
             directory.mkdir(parents=True)
             os.environ[key] = str(directory)
+        tempfile.tempdir = str(output / "runtime" / "temp")
         os.environ.update(OPENHANDS_SUPPRESS_BANNER="1", LOG_LEVEL="CRITICAL",
                           LOG_TO_FILE="false", LITELLM_LOCAL_MODEL_COST_MAP="True",
                           OTEL_SDK_DISABLED="true", DO_NOT_TRACK="1")
@@ -306,6 +309,7 @@ def replay_runtime(output):
         yield blocked
     finally:
         audit_state["active"] = False
+        tempfile.tempdir = previous_tempdir
         for key, previous in previous_environment.items():
             if previous is None:
                 os.environ.pop(key, None)
@@ -446,14 +450,31 @@ def _run_replay(args, output, native, verified_digest, verified_size, blocked, c
     return proof, failure, interrupted
 
 
-if __name__ == "__main__":
+def write_diagnostic(message):
     try:
-        sys.exit(main(terminal_shutdown=True))
+        remaining = memoryview((message + "\n").encode("utf-8", "backslashreplace"))
+        while remaining:
+            count = os.write(sys.stderr.fileno(), remaining)
+            if count <= 0:
+                return False
+            remaining = remaining[count:]
+        return True
+    except Exception:
+        return False
+
+
+def cli():
+    try:
+        return main(terminal_shutdown=True)
     except KeyboardInterrupt:
-        print("FAIL: Replay interrupted", file=sys.stderr)
-        sys.exit(130)
+        write_diagnostic("FAIL: Replay interrupted")
+        return 130
     except Exception as error:
         # Keep diagnostic output free of machine-local paths and traceback paths.
-        print("FAIL: " + (str(error) if isinstance(error, ReplayError) else type(error).__name__),
-              file=sys.stderr)
-        sys.exit(1)
+        write_diagnostic("FAIL: " + (str(error) if isinstance(error, ReplayError)
+                                    else type(error).__name__))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(cli())

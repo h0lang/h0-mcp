@@ -156,6 +156,25 @@ class CancellationTests(unittest.TestCase):
 
 
 class RuntimeStateTests(unittest.TestCase):
+    def check_tempfile_cache(self, initialized):
+        previous_cache = tempfile.tempdir
+        try:
+            with tempfile.TemporaryDirectory(prefix="openhands-unit-", dir=os.environ["TEMP"]) as folder:
+                original = str(Path(folder).parent) if initialized else None
+                tempfile.tempdir = original
+                with replay.replay_runtime(Path(folder)):
+                    self.assertEqual(tempfile.gettempdir(), str(Path(folder) / "runtime" / "temp"))
+                self.assertEqual(tempfile.tempdir, original)
+                self.assertEqual(Path(tempfile.gettempdir()).resolve(), Path(os.environ["TEMP"]).resolve())
+        finally:
+            tempfile.tempdir = previous_cache
+
+    def test_existing_tempfile_cache_is_scoped_and_restored(self):
+        self.check_tempfile_cache(True)
+
+    def test_uninitialized_tempfile_cache_is_scoped_and_restored(self):
+        self.check_tempfile_cache(False)
+
     def check_stdout_failure(self, cancelled):
         original_environment = dict(os.environ)
         original_logging = logging.root.manager.disable
@@ -291,6 +310,18 @@ class RuntimeStateTests(unittest.TestCase):
 
     def test_exception_restores_environment_logging_and_deactivates_hook(self):
         self.check_restoration(True)
+
+
+class DiagnosticTests(unittest.TestCase):
+    def test_unavailable_stderr_does_not_change_cancellation_code(self):
+        with patch.object(replay, "main", side_effect=KeyboardInterrupt), \
+             patch.object(replay.os, "write", side_effect=BrokenPipeError("unit-only closed stderr")):
+            self.assertEqual(replay.cli(), 130)
+
+    def test_unavailable_stderr_does_not_change_failure_code(self):
+        with patch.object(replay, "main", side_effect=RuntimeError("unit-only failure")), \
+             patch.object(replay.os, "write", side_effect=OSError("unit-only unavailable stderr")):
+            self.assertEqual(replay.cli(), 1)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows asyncio launch hook")
