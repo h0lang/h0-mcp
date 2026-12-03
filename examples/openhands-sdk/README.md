@@ -23,6 +23,9 @@ Use a writable working directory and enter this example's directory. The output 
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+foreach ($outputPath in @('.\positive-output', '.\negative-output')) {
+  if (Test-Path -LiteralPath $outputPath) { throw 'Replay output already exists; choose a fresh working directory' }
+}
 $env:TEMP = Join-Path (Get-Location) 'runtime-tmp'
 $env:TMP = $env:TEMP
 $env:TMPDIR = $env:TEMP
