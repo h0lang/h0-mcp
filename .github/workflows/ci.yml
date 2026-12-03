@@ -56,6 +56,8 @@ jobs:
           ls -lh h0-mcp
       - name: Run MCP JSON-RPC 2.0 protocol tests
         run: bash tests/test-protocol.sh ./h0-mcp
+      - name: Test LangChain trace proxy failure handling
+        run: python3 -B examples/langchain/test_trace_proxy.py
       - name: Run MCP benchmark
         run: bash bench/run.sh ./h0-mcp
       - uses: actions/upload-artifact@v4
@@ -83,6 +85,8 @@ jobs:
         run: _h0\h0.cmd build src\h0-mcp.h0 -o h0-mcp.exe
       - name: Verify full MCP session and malformed frames on Windows
         run: python -B tests/test-protocol.py ./h0-mcp.exe
+      - name: Test LangChain trace proxy failure handling
+        run: python -B examples/langchain/test_trace_proxy.py
       - uses: actions/upload-artifact@v4
         with:
           name: h0-mcp-windows-x64
