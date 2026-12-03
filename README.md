@@ -152,6 +152,12 @@ The expected final output is `Four tools discovered; 12 reference comparisons pa
 
 This checks the ADK tool wrapper and native stdio boundary. It does not establish model-driven agent behavior, Linux ADK compatibility, production reliability or external adoption. The Merkle-root and C-ABI-layout tools were discovered but not invoked in this trial. The server implements MCP protocol 2024-11-05 and reports `serverInfo.version` 1.0.0; its release package tag is v0.1.1. See the [ADK discussion](https://github.com/google/adk-python/discussions/8487) for the original test and scope.
 
+### LangChain
+
+The [LangChain replay](examples/langchain/README.md) uses the current `langchain.mcp.MCPAdapter` with an explicit FastMCP `mode="legacy"` stdio client. On Windows x64 with Python 3.13.14, LangChain 1.5.2, FastMCP 4.2.6 and MCP 2.3.0, it discovered all four tools and passed 20 Base64/SHA-256 reference comparisons in each normal and optimized traced invocation. It also called retained tools after context exit and after adapter re-entry; the native trace reused one initialized session across those boundaries.
+
+The replay pins the tested dependencies because `langchain.mcp` is a beta API. It requires Python and client packages separately from the 49,152-byte server executable. No model or paid API is used. This verifies Windows adapter/tool compatibility, not model-driven behavior, performance, general reliability or external adoption. ABI-layout and Merkle-root tools were discovered only. See the replay for download verification, commands and scope.
+
 ### Other stdio clients
 
 For clients using the `mcpServers` JSON format, set an absolute path to the executable. This is a configuration fragment to merge with the client's existing server settings, rather than a replacement for the entire settings file:
