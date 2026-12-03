@@ -1,9 +1,14 @@
 .venv/
 .h0-replay-work/
+.h0-linux-replay-work/
 .test-work/
 tmp/
 config/
 local/
+profile/
+state/
 cache/
 result.json
+result-linux.json
+h0-mcp-linux-x64
 __pycache__/
