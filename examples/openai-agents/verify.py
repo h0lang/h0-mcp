@@ -55,7 +55,15 @@ def verify(report):
             need(sorted(request['tool_names']) == NAMES and request['tool_choice'] in ('auto', 'omitted'), 'Provider did not receive the full unforced four-tool menu')
         digest = hashlib.sha256(b'SDAh').hexdigest()
         events(agent['events'], [('h0_base64', 'H0!', 'SDAh'), ('h0_sha256', 'SDAh', digest)])
-        need(type(agent['final_output']) is str and 'SDAh' in agent['final_output'] and digest in agent['final_output'], 'Wrong model final answer')
+        need(type(agent['final_output']) is str, 'Model final answer must be a JSON string')
+        def unique_object(pairs):
+            value = {}
+            for key, item in pairs:
+                need(key not in value, 'Duplicate JSON answer key')
+                value[key] = item
+            return value
+        answer = json.loads(agent['final_output'], object_pairs_hook=unique_object)
+        need(answer == {'base64': 'SDAh', 'sha256': digest}, 'Wrong exact model final answer')
     return {'direct_references': 24, 'model_native_calls': 2 if agent is not None else 0}
 
 

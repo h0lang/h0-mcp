@@ -32,7 +32,7 @@ def synthetic_report():
                 context['comparisons'].append({'name': name, 'input': value, 'expected': text, 'actual': {'type': 'text', 'text': text}})
         report['direct'].append(context)
     digest = hashlib.sha256(b'SDAh').hexdigest()
-    agent = {'closed': True, 'tool_choice': 'default-auto', 'tool_filter': None, 'inventory': copy.deepcopy(tools), 'provider_requests': [{'tool_names': list(NAMES), 'tool_choice': 'omitted'} for _ in range(3)], 'events': [], 'final_output': 'SDAh ' + digest}
+    agent = {'closed': True, 'tool_choice': 'default-auto', 'tool_filter': None, 'inventory': copy.deepcopy(tools), 'provider_requests': [{'tool_names': list(NAMES), 'tool_choice': 'omitted'} for _ in range(3)], 'events': [], 'final_output': json.dumps({'base64': 'SDAh', 'sha256': digest})}
     record(agent['events'], 'h0_base64', 'H0!', 'SDAh')
     record(agent['events'], 'h0_sha256', 'SDAh', digest)
     report['agent'] = agent
@@ -59,6 +59,12 @@ if __name__ == '__main__':
              (['agent', 'events', 3, 'result', 'isError'], True),
              (['agent', 'final_output'], 'SDAh only'),
              (['agent', 'events'], baseline['agent']['events'][:2])]
+    digest = hashlib.sha256(b'SDAh').hexdigest()
+    cases.extend([(['agent', 'final_output'], json.dumps({'base64': 'SDAh', 'sha256': digest + 'f'})),
+                  (['agent', 'final_output'], json.dumps({'base64': 'SDAhx', 'sha256': digest})),
+                  (['agent', 'final_output'], 'The correct answer is not SDAh and not ' + digest),
+                  (['agent', 'final_output'], '{"base64":"wrong","base64":"SDAh","sha256":"' + digest + '"}'),
+                  (['agent', 'final_output'], json.dumps({'base64': 'SDAh', 'sha256': digest, 'correct': False}))])
     for path, value in cases:
         candidate = copy.deepcopy(baseline)
         replace(candidate, path, value)

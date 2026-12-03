@@ -77,7 +77,7 @@ async def run(native, endpoint, model, report):
             async with AsyncOpenAI(base_url=endpoint, api_key='local-not-a-secret', max_retries=0, timeout=40, http_client=transport) as client:
                 async with RecordingServer(native, agent_report['events']) as server:
                     agent_report['inventory'] = [t.model_dump(mode='json', by_alias=True, exclude_none=True) for t in await server.list_tools()]
-                    agent = Agent(name='H0 local byte workflow', instructions='Use only the provided local native tools. Follow the requested sequence exactly and copy actual tool outputs.', mcp_servers=[server], model=OpenAIChatCompletionsModel(model=model, openai_client=client), model_settings=ModelSettings(temperature=0, max_tokens=512, parallel_tool_calls=False, extra_body={'chat_template_kwargs': {'enable_thinking': False}}))
+                    agent = Agent(name='H0 local byte workflow', instructions='Use only the provided local native tools. Follow the requested sequence exactly and copy actual tool outputs. Your final answer must be only a JSON object with exactly two string fields, base64 and sha256. Use the actual tool results as their values; no other text.', mcp_servers=[server], model=OpenAIChatCompletionsModel(model=model, openai_client=client), model_settings=ModelSettings(temperature=0, max_tokens=512, parallel_tool_calls=False, extra_body={'chat_template_kwargs': {'enable_thinking': False}}))
                     result = await asyncio.wait_for(Runner.run(agent, PROMPT, max_turns=5), timeout=120)
                     agent_report['final_output'] = str(result.final_output)
         agent_report['closed'] = True
