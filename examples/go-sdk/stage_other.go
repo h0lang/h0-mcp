@@ -10,6 +10,6 @@ type stagedNative struct {
 }
 
 func (*stagedNative) Close() {}
-func stageNative(string) (*stagedNative, error) {
+func stageNative(string, string) (*stagedNative, error) {
 	return nil, fmt.Errorf("this verified replay supports Windows only")
 }

@@ -85,17 +85,33 @@ func identifyBuild(r *report) error {
 }
 
 func run(r *report) error {
-	if len(os.Args) != 2 {
-		return fmt.Errorf("usage: trial.exe PATH_TO_RELEASED_H0_MCP")
+	arguments := os.Args[1:]
+	var binaryArgument, workRoot string
+	switch {
+	case len(arguments) == 1:
+		// Preserve the original literal single-path form, including -name.exe.
+		binaryArgument = arguments[0]
+	case len(arguments) == 3 && arguments[0] == "--work-root":
+		workRoot = arguments[1]
+		binaryArgument = arguments[2]
+	default:
+		return fmt.Errorf("usage: trial.exe [--work-root FOLDER] PATH_TO_RELEASED_H0_MCP")
 	}
-	binary, err := filepath.Abs(os.Args[1])
+	if workRoot == "" {
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		workRoot = filepath.Join(filepath.Dir(executable), ".h0-go-sdk-replay-cache")
+	}
+	binary, err := filepath.Abs(binaryArgument)
 	if err != nil {
 		return err
 	}
 	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(binary), ".exe") {
 		return fmt.Errorf("Windows replay requires an explicit .exe path")
 	}
-	staged, err := stageNative(binary)
+	staged, err := stageNative(binary, workRoot)
 	if err != nil {
 		return err
 	}
