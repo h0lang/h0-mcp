@@ -98,7 +98,7 @@ def main():
     def audit(event, values):
         if event == "socket.connect":
             address = values[1]
-            if isinstance(address, tuple) and address[0] not in ["127.0.0.1", "::1", "localhost"]:
+            if isinstance(address, tuple) and address[0] not in ["127.0.0.1", "::1"]:
                 blocked.append(True)
                 raise ReplayError("Outbound network is disabled during the replay")
 
