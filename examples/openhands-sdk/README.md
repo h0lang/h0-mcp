@@ -61,7 +61,7 @@ if ($negativeExit -ne 1) { throw 'Negative control did not exit 1' }
 
 $positive = Get-Content .\positive-output\proof.json -Raw | ConvertFrom-Json
 $negative = Get-Content .\negative-output\proof.json -Raw | ConvertFrom-Json
-if (-not $positive.passed -or $positive.calls.Count -ne 18 -or `
+if (-not $positive.passed -or -not $positive.completed -or $positive.calls.Count -ne 18 -or `
     -not $positive.cleanup.lifecycle_verified -or $positive.cleanup.expected_cycles -ne 3 -or `
     -not $positive.cleanup.boundary_checks_verified -or `
     -not $positive.cleanup.all_observed_children_exit_zero -or `
@@ -79,7 +79,7 @@ if ($negative.passed -or $negative.calls.Count -ne 1 -or `
     -not $negative.cleanup.all_observed_children_reaped) { throw 'Negative proof differs' }
 ```
 
-The positive run prints `PASS`. The negative run prints `FAIL: Intentional reference mismatch`; that failure is expected. Each owned output directory contains `proof.json` and runtime directories. The JSON records SDK module names and hashes, fixed inputs, actual observations, adapted schemas and native child exit states without machine-local filesystem paths.
+The positive run prints `PASS` only after all reference checks and SDK contexts finish. The negative run prints `FAIL: Intentional reference mismatch`; that failure is expected. An interrupted replay cannot mark an incomplete reference run as passing and reports exit 130 when the interrupt reaches the CLI handler. Each owned output directory contains `proof.json` and runtime directories. The JSON records SDK module names and hashes, completion state, fixed inputs, actual observations, adapted schemas and native child exit states without machine-local filesystem paths.
 
 The replay redirects its process-local runtime/profile/cache settings into the explicit output directory, disables telemetry configuration, and rejects non-loopback Python socket connections. It does not change persistent machine settings. The subprocess observer records owned native PIDs while leaving the real SDK/FastMCP transport intact. Validation uses explicit exceptions and remains active with Python optimization enabled.
 

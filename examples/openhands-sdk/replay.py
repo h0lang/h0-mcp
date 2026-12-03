@@ -147,6 +147,8 @@ def main():
         file = Path(inspect.getfile(target))
         proof["sdk_modules"][target.__module__] = hashlib.sha256(file.read_bytes()).hexdigest()
     failure = None
+    completed = False
+    interrupted = False
     try:
         for cycle in range(expected_cycles):
             with observe_cycle(children, cycle_children, cycle_checks), create_mcp_tools({"native": MCPServer(command=str(native), args=[],
@@ -174,6 +176,11 @@ def main():
                             "canonical_expected": canonical, "canonical_matched": actual == canonical,
                             "observation": observation.model_dump(mode="json")})
                         verify_reference(actual, canonical, expected, args.negative)
+        completed = True
+    except KeyboardInterrupt:
+        interrupted = True
+        failure = ReplayError("Replay interrupted")
+        proof["error"] = {"type": "KeyboardInterrupt", "message": str(failure)}
     except Exception as error:
         failure = error
         proof["error"] = {"type": type(error).__name__,
@@ -207,9 +214,12 @@ def main():
             failure = ReplayError("Owned native child lifecycle verification failed")
             proof["error"] = {"type": "ReplayError", "message": str(failure)}
         proof["blocked_outbound_connect_count"] = len(blocked)
-        proof["passed"] = failure is None and proof["cleanup"]["all_observed_children_reaped"]
+        proof["completed"] = completed
+        proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
         (output / "proof.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
         subprocess.Popen = original_popen
+    if interrupted:
+        raise KeyboardInterrupt
     require(proof["cleanup"]["lifecycle_verified"], "Owned native child lifecycle verification failed")
     if failure:
         raise ReplayError(proof["error"]["message"])
@@ -220,6 +230,9 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except KeyboardInterrupt:
+        print("FAIL: Replay interrupted", file=sys.stderr)
+        sys.exit(130)
     except Exception as error:
         # Keep diagnostic output free of machine-local paths and traceback paths.
         print("FAIL: " + (str(error) if isinstance(error, ReplayError) else type(error).__name__),
