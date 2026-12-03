@@ -180,6 +180,27 @@ func TestCacheChildJunctionsOutsideDRejectedBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestNestedJunctionAncestorsOutsideDRejectedBeforeWriting(t *testing.T) {
+	fixture := nativeFixture(t)
+	directory := t.TempDir()
+	redirect := filepath.Join(directory, "redirect")
+	alias := filepath.Join(directory, "alias")
+	create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_REDIRECT -Target 'C:\Windows' | Out-Null; New-Item -ItemType Junction -Path $env:H0_TEST_ALIAS -Target (Join-Path $env:H0_TEST_REDIRECT 'System32') | Out-Null`)
+	create.Env = append(os.Environ(), "H0_TEST_REDIRECT="+redirect, "H0_TEST_ALIAS="+alias)
+	if output, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("create owned nested D: junctions: %s %v", output, err)
+	}
+	cache := filepath.Join(alias, "h0-cache-must-not-exist-"+filepath.Base(directory))
+	command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "CacheRoot target must stay on D:") {
+		t.Fatalf("unexpected result: %s %v", output, err)
+	}
+	if _, err := os.Stat(filepath.Join(`C:\Windows\System32`, filepath.Base(cache))); !os.IsNotExist(err) {
+		t.Fatal("nested junction output exists")
+	}
+}
+
 func TestMutablePathNegativeControl(t *testing.T) {
 	source := nativeFixture(t)
 	blob, err := os.ReadFile(source)

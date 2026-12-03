@@ -4,7 +4,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-function Resolve-DestinationOnD([string]$Path) {
+function Resolve-DestinationOnD([string]$Path, [int]$Depth = 0) {
+    if ($Depth -gt 40) { throw 'CacheRoot link depth exceeded' }
     $full = [IO.Path]::GetFullPath($Path)
     if ([IO.Path]::GetPathRoot($full) -ine 'D:\') { throw 'CacheRoot must be on D:' }
     $effective = 'D:\'
@@ -14,7 +15,10 @@ function Resolve-DestinationOnD([string]$Path) {
             $item = Get-Item -LiteralPath $effective -Force
             if (-not $item.PSIsContainer) { throw 'CacheRoot must be a directory' }
             $target = $item.ResolveLinkTarget($true)
-            if ($null -ne $target) { $effective = $target.FullName }
+            if ($null -ne $target) {
+                if ([IO.Path]::GetPathRoot($target.FullName) -ine 'D:\') { throw 'CacheRoot target must stay on D:' }
+                $effective = Resolve-DestinationOnD $target.FullName ($Depth + 1)
+            }
             if ([IO.Path]::GetPathRoot($effective) -ine 'D:\') { throw 'CacheRoot target must stay on D:' }
         }
     }
