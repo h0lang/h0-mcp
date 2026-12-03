@@ -23,7 +23,7 @@ def verify(report):
     need(report['passed'] is True, 'Replay did not pass')
     need(report['versions'] == VERSIONS, 'Wrong SDK versions')
     need(isinstance(report['python'], str) and re.fullmatch(r'3\.12\.(0|[1-9][0-9]*)', report['python']) is not None and report['platform'] == 'Windows x64', 'Wrong Python wheel ABI or platform')
-    need(report['native_bytes'] == 49152 and report['native_sha256'] == report['native_sha256_after'] == NATIVE_SHA, 'Wrong native image')
+    need(type(report['native_bytes']) is int and report['native_bytes'] == 49152 and report['native_sha256'] == report['native_sha256_after'] == NATIVE_SHA, 'Wrong native image')
     need(type(report['model_calls']) is int and report['model_calls'] == 0, 'Model calls outside scope')
     need(report['network_attempts'] == [], 'Network attempt outside scope')
     need(len(report['contexts']) == 4, 'Wrong context count')
@@ -32,7 +32,9 @@ def verify(report):
         need(type(context['number']) is int and context['number'] == number, 'Wrong context identity')
         need(context['context_exit_completed'] is True, 'Context exit incomplete')
         initial = context['initialization']
-        need(initial['protocolVersion'] == '2024-11-05' and initial['serverInfo'] == {'name': 'h0-mcp', 'version': '1.0.0'}, 'Wrong initialized server')
+        need(type(initial) is dict and type(initial.get('capabilities')) is dict and initial == {
+            'protocolVersion': '2024-11-05', 'capabilities': {'tools': {}},
+            'serverInfo': {'name': 'h0-mcp', 'version': '1.0.0'}}, 'Wrong initialized server')
         native = context['native_discovery']['tools']
         converted = context['converted_tools']
         need(sorted(t['name'] for t in native) == NAMES, 'Wrong native inventory')
@@ -51,7 +53,7 @@ def verify(report):
             item = context['comparisons'][index]
             raw_bytes = value.encode('utf-8')
             expected = base64.b64encode(raw_bytes).decode('ascii') if name == 'h0_base64' else hashlib.sha256(raw_bytes).hexdigest()
-            need(item['input'] == value and item['tool'] == name and item['input_utf8_bytes'] == len(raw_bytes), 'Changed case or input length')
+            need(item['input'] == value and item['tool'] == name and type(item['input_utf8_bytes']) is int and item['input_utf8_bytes'] == len(raw_bytes), 'Changed case or input length')
             need(item['expected'] == expected, 'Wrong independent reference')
             result = item['raw_mcp']
             need(result == {'content': [{'type': 'text', 'text': expected}], 'isError': False, 'resultType': 'complete'} and result['isError'] is False, 'Wrong raw MCP result')

@@ -32,6 +32,18 @@ if __name__ == '__main__':
         (['contexts', 0, 'context_exit_completed'], False),
         (['contexts', 0, 'initialization', 'protocolVersion'], '2026-07-28'),
         (['contexts', 0, 'initialization', 'serverInfo', 'name'], 'other'),
+        (['contexts', 0, 'initialization'], {**baseline['contexts'][0]['initialization'], 'unexpected': True}),
+        (['contexts', 0, 'initialization', 'capabilities'], None),
+        (['contexts', 0, 'initialization', 'capabilities'], False),
+        (['contexts', 0, 'initialization', 'capabilities'], []),
+        (['contexts', 0, 'initialization', 'capabilities'], {}),
+        (['contexts', 0, 'initialization', 'capabilities'], {'tools': False}),
+        (['contexts', 0, 'initialization', 'capabilities'], {'tools': []}),
+        (['contexts', 0, 'initialization', 'capabilities'], {'tools': {}, 'unexpected': {}}),
+        (['native_bytes'], 49152.0),
+        (['contexts', 0, 'comparisons', 0, 'input_utf8_bytes'], False),
+        (['contexts', 0, 'comparisons', 0, 'input_utf8_bytes'], 0.0),
+        (['contexts', 0, 'comparisons', 2, 'input_utf8_bytes'], float(len(baseline['contexts'][0]['comparisons'][2]['input'].encode('utf-8')))),
         (['contexts', 0, 'native_discovery', 'tools'], []),
         (['contexts', 0, 'converted_tools', 0, 'function', 'name'], 'other'),
         (['contexts', 0, 'comparisons', 0, 'expected'], 'wrong'),
@@ -83,4 +95,12 @@ if __name__ == '__main__':
         pass
     else:
         raise RuntimeError('Missing embedded structured-content field accepted')
-    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases) + 5, 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))
+    candidate = copy.deepcopy(baseline)
+    del candidate['contexts'][0]['initialization']['capabilities']
+    try:
+        verify(candidate)
+    except (KeyError, TypeError, ValueError, IndexError, StopIteration):
+        pass
+    else:
+        raise RuntimeError('Missing initialization capabilities accepted')
+    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases) + 6, 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))
