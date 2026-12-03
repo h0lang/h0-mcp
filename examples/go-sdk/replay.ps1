@@ -216,6 +216,7 @@ $cacheDrive = $null
 $cachePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheRoot, [ref]$cacheProvider, [ref]$cacheDrive)
 if ($cacheProvider.Name -ne 'FileSystem') { throw 'CacheRoot must use the FileSystem provider' }
 $CacheRoot = Resolve-DirectoryDestination $cachePath
+if ($CacheRoot.IndexOf([IO.Path]::PathSeparator) -ge 0) { throw 'CacheRoot cannot contain a semicolon: Go interprets it as a GOPATH list separator' }
 $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
 if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }

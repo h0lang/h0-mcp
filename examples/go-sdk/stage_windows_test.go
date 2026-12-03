@@ -802,3 +802,45 @@ func TestTraverseOnlyAncestorPreservesLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSemicolonCacheRootRejectedBeforeOutputs(t *testing.T) {
+	fixture := nativeFixture(t)
+	directory := t.TempDir()
+	literal := filepath.Join(directory, "cache;entry", "nested")
+	// Real Go negative: Windows treats a semicolon as the GOPATH list separator,
+	// making the second part relative even though the Windows folder is legal.
+	command := exec.Command("go", "list", "-mod=readonly", ".")
+	command.Env = append(os.Environ(), "GOPATH="+filepath.Join(directory, "cache;entry", "gopath"))
+	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "GOPATH entry is relative") {
+		t.Fatalf("Go path-list negative did not reproduce: %s %v", output, err)
+	}
+	target := filepath.Join(directory, "real;target")
+	alias := filepath.Join(directory, "clean-alias")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(target, "preserve.txt")
+	if err := os.WriteFile(marker, []byte("owned marker"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_LIST_ALIAS -Target $env:H0_LIST_TARGET | Out-Null`)
+	create.Env = append(os.Environ(), "H0_LIST_ALIAS="+alias, "H0_LIST_TARGET="+target)
+	if output, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("owned semicolon junction: %s %v", output, err)
+	}
+	for _, cache := range []string{literal, filepath.Join(alias, "new child")} {
+		command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
+		if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "CacheRoot cannot contain a semicolon") {
+			t.Fatalf("%s %v", output, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(literal)); !os.IsNotExist(err) {
+		t.Fatal("rejected literal created output")
+	}
+	if entries, err := os.ReadDir(target); err != nil || len(entries) != 1 || entries[0].Name() != "preserve.txt" {
+		t.Fatal("rejected resolved target created output", err)
+	}
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "owned marker" {
+		t.Fatal("target marker changed")
+	}
+}
