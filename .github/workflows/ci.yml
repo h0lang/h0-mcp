@@ -93,7 +93,7 @@ jobs:
         timeout-minutes: 12
         run: |
           $ErrorActionPreference = 'Stop'
-          $cacheRoot = Join-Path 'D:\' ('h0-go-sdk-ci-' + [guid]::NewGuid().ToString('N'))
+          $cacheRoot = Join-Path $env:GITHUB_WORKSPACE ('h0-go-sdk-ci-' + [guid]::NewGuid().ToString('N'))
           $env:TEMP = Join-Path $cacheRoot 'tmp'
           $env:TMP = $env:TEMP
           $env:GOTMPDIR = $env:TEMP

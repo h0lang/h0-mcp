@@ -16,6 +16,7 @@ def require(condition, message):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('result', type=Path)
+    parser.add_argument('--verifier', type=Path, default=Path(__file__).with_name('verify_results.py'))
     parser.add_argument('--work-root', type=Path, default=Path(__file__).resolve().parent / '.test-work' / 'verifier')
     args = parser.parse_args()
     root = args.work_root.resolve()
@@ -37,12 +38,18 @@ def main():
     wrong = copy.deepcopy(valid)
     wrong['sessions'][0]['comparisons'][0].update(expected='matching-but-wrong', actual='matching-but-wrong')
     cases['wrong-reference'] = (wrong, False)
+    wrong_native = copy.deepcopy(valid)
+    wrong_native['native_sha256'] = '0' * 64
+    cases['wrong-native'] = (wrong_native, False)
+    model_enabled = copy.deepcopy(valid)
+    model_enabled['model_requests_allowed'] = True
+    cases['model-enabled'] = (model_enabled, False)
     results = []
     for name, (value, should_pass) in cases.items():
         path = work / (name + '.json')
         path.write_text(json.dumps(value), encoding='utf-8')
         for optimized in [False, True]:
-            command = [sys.executable, '-B'] + (['-O'] if optimized else []) + [str(Path(__file__).with_name('verify_results.py')), str(path)]
+            command = [sys.executable, '-B'] + (['-O'] if optimized else []) + [str(args.verifier.resolve(strict=True)), str(path)]
             result = subprocess.run(command, capture_output=True, timeout=30)
             require((result.returncode == 0) == should_pass, f'{name} optimized={optimized}: unexpected verifier exit {result.returncode}')
             if not should_pass:

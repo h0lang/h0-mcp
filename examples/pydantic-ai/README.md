@@ -2,6 +2,8 @@
 
 This example uses the real Pydantic AI MCPToolset API to discover and call H0's released Windows x64 stdio server. No Agent or model is instantiated. Model requests are disabled with Pydantic AI's override_allow_model_requests(False).
 
+A separately hash-locked [Linux x64 companion](LINUX.md) uses the same published session function with a Linux native-image guard. The Windows procedure and wheel hashes below remain specific to Windows.
+
 Tested client distributions are pydantic-ai-slim 2.78.0 with the MCP extra, FastMCP-slim 4.2.5 and MCP 2.3.0, on Python 3.13.14 and Windows x64. Pydantic AI's published compatibility bound selects FastMCP below 4.2.6. The 52 client-side dependency versions and selected Windows/Python 3.13 wheel hashes are frozen in requirements-lock.txt.
 
 ## What the replay does
@@ -10,7 +12,7 @@ For each selected negotiation mode it creates two separate Client/MCPToolset con
 
 The initial measured run passed 48 comparisons and 24 pings across legacy and auto modes. Both modes negotiated MCP 2024-11-05 with the released H0 server. The package release is v0.1.1; the server's protocol identity reports version 1.0.0. Merkle-root and C ABI tools were discovered only.
 
-SDK context disconnection and transport.close completion are checked. Native process exit codes and OS-level reaping are not separately inspected. Modern 2026-07-28 protocol features, task execution, agent/model behavior, Linux, performance, token savings and outside adoption were not tested.
+SDK context disconnection and transport.close completion are checked. Native process exit codes and OS-level reaping are not separately inspected. This Windows fixture does not test Linux; use the companion's separate results and scope. Modern 2026-07-28 protocol features, task execution, agent/model behavior, performance, token savings and outside adoption were not tested.
 
 ## Run on Windows
 
