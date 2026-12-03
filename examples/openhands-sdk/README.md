@@ -45,8 +45,19 @@ if ((Get-Item .\h0-mcp.exe).Length -ne 49152 -or `
 
 & .\.venv\Scripts\python.exe -O -B .\replay.py --server .\h0-mcp.exe --output .\positive-output
 if ($LASTEXITCODE -ne 0) { throw 'Positive replay failed' }
-& .\.venv\Scripts\python.exe -O -B .\replay.py --server .\h0-mcp.exe --output .\negative-output --negative
-if ($LASTEXITCODE -ne 1) { throw 'Negative control did not exit 1' }
+$nativeExitPreference = Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue
+$hadNativeExitPreference = $null -ne $nativeExitPreference
+$priorNativeExitPreference = if ($hadNativeExitPreference) { $nativeExitPreference.Value } else { $null }
+try {
+  $PSNativeCommandUseErrorActionPreference = $false
+  & .\.venv\Scripts\python.exe -O -B .\replay.py --server .\h0-mcp.exe --output .\negative-output --negative
+  $negativeExit = $LASTEXITCODE
+}
+finally {
+  if ($hadNativeExitPreference) { $PSNativeCommandUseErrorActionPreference = $priorNativeExitPreference }
+  else { Remove-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue }
+}
+if ($negativeExit -ne 1) { throw 'Negative control did not exit 1' }
 
 $positive = Get-Content .\positive-output\proof.json -Raw | ConvertFrom-Json
 $negative = Get-Content .\negative-output\proof.json -Raw | ConvertFrom-Json
