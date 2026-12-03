@@ -105,8 +105,12 @@ def reap_owned_children(children, grace_seconds=10):
 @contextmanager
 def observe_cycle(children, cycles, checks, grace_seconds=10):
     start = len(children)
+    preserve_base_exception = False
     try:
         yield
+    except BaseException as error:
+        preserve_base_exception = not isinstance(error, Exception)
+        raise
     finally:
         group = list(children[start:])
         cycles.append(group)
@@ -118,7 +122,8 @@ def observe_cycle(children, cycles, checks, grace_seconds=10):
         checks.append({"observed_children": len(group), "exit_codes": exit_codes,
                        "verified_after_sdk_close": verified,
                        "verified_before_next_cycle": verified})
-        require(verified, "Owned native child lifecycle verification failed")
+        if not preserve_base_exception:
+            require(verified, "Owned native child lifecycle verification failed")
 
 
 def main():

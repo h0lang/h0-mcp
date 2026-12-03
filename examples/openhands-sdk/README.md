@@ -8,6 +8,8 @@ This is a deterministic tool-bridge test. It creates no Agent, Conversation or m
 
 ## Tested platform and pins
 
+A keyboard interrupt during an observed SDK cycle exits 130 and writes an incomplete, failing proof, including when SDK startup is interrupted before the native child is created. Failed lifecycle checks remain recorded.
+
 - Windows x64 with Python 3.13.14
 - `openhands-sdk==1.66.0`, with all tested client dependencies pinned in `requirements.txt`
 - h0-mcp v0.1.1 Windows x64, 49,152 bytes
