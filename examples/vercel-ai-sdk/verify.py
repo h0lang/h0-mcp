@@ -51,7 +51,10 @@ def verify(path):
         initialization=replies[initialize['id']].get('result')
         require(initialization==INITIALIZE_RESULT and session['initialize_result']==INITIALIZE_RESULT,'Pinned initialize response mismatch')
         listing=next(m for m in sent if m['method']=='tools/list')
-        require(sorted(t['name'] for t in replies[listing['id']]['result']['tools'])==TOOLS,'Wire discovery mismatch')
+        require(listing=={'method':'tools/list','jsonrpc':'2.0','id':listing['id']},'Pinned initial tool-list request mismatch')
+        tool_list=replies[listing['id']]['result']
+        require('nextCursor' not in tool_list,'Pinned tool-list response is not terminal')
+        require(sorted(t['name'] for t in tool_list['tools'])==TOOLS,'Wire discovery mismatch')
         calls=[m for m in sent if m['method']=='tools/call']
         require(len(session['comparisons'])==12,'Incomplete reference inventory')
         for index,(value,name) in enumerate((v,n) for v in CASES for n in ['h0_base64','h0_sha256']):

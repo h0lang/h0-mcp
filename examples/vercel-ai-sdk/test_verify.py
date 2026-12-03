@@ -120,4 +120,15 @@ def discovery_response_mutation(session,kind):
 
 for kind in ['wrong-message','extra-field','float-code']:
     pinned_cases+=reject('discovery-response-'+kind,lambda session:discovery_response_mutation(session,kind),'Pinned discovery fallback response mismatch',whole_session=True,discovery_only=True)
-print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases}))
+def pagination_mutation(session,kind):
+    message=request(session,'tools/list')
+    if kind=='request-cursor':message['params']={'cursor':'owned later page'}
+    elif kind=='request-empty-params':message['params']={}
+    else:
+        result=next(row['message']['result'] for row in session['traffic'] if row['direction']=='received' and row['message']['id']==message['id'])
+        result['nextCursor']='owned next page' if kind=='response-next-cursor' else ''
+
+pagination_cases=0
+for kind in ['request-cursor','request-empty-params','response-next-cursor','response-empty-cursor']:
+    pagination_cases+=reject(kind,lambda session:pagination_mutation(session,kind),'Pinned initial tool-list request mismatch' if kind.startswith('request') else 'Pinned tool-list response is not terminal',whole_session=True)
+print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases,'pinned_pagination_cases_rejected':pagination_cases}))
