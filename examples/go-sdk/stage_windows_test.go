@@ -11,6 +11,16 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if native := os.Getenv("H0_REPLAY_TEST_NATIVE_WRAPPER"); native != "" {
+		child := exec.Command(native)
+		child.Stdin = os.Stdin
+		child.Stdout = os.Stdout
+		child.Stderr = os.Stderr
+		if err := child.Run(); err != nil {
+			os.Exit(93)
+		}
+		os.Exit(17)
+	}
 	if marker := os.Getenv("H0_REPLAY_TEST_SHADOW"); marker != "" {
 		if err := os.WriteFile(marker, []byte("owned replacement executed"), 0600); err != nil {
 			os.Exit(92)
@@ -18,6 +28,18 @@ func TestMain(m *testing.M) {
 		os.Exit(91)
 	}
 	os.Exit(m.Run())
+}
+
+func TestNativeNonzeroExitRejectedAfterValidResponses(t *testing.T) {
+	t.Setenv("H0_REPLAY_TEST_NATIVE_WRAPPER", nativeFixture(t))
+	var result report
+	err := sessionTrial(&result, 1, []string{"valid responses before exit17"}, os.Args[0])
+	if len(result.Comparisons) != 2 || result.PingChecks != 1 || len(result.Sessions) != 1 {
+		t.Fatalf("native protocol did not complete: %+v %v", result, err)
+	}
+	if result.Sessions[0]["native_exited"] != true || result.Sessions[0]["native_exit_code"] != 17 || err == nil {
+		t.Fatalf("nonzero exit was not rejected: %+v %v", result.Sessions, err)
+	}
 }
 
 func nativeFixture(t *testing.T) string {

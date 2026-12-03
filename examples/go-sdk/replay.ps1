@@ -33,9 +33,12 @@ if ((Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash -ine '444a2aa
 $cache = $CacheRoot
 $work = Resolve-DestinationOnD (Join-Path $cache ([guid]::NewGuid().ToString('N')))
 $temporary = Resolve-DestinationOnD (Join-Path $work 'tmp')
-$moduleCache = Resolve-DestinationOnD (Join-Path $cache 'module-cache')
-$buildCache = Resolve-DestinationOnD (Join-Path $cache 'build-cache')
-$goPath = Resolve-DestinationOnD (Join-Path $cache 'gopath')
+foreach ($legacyChild in @('module-cache', 'build-cache', 'gopath')) {
+    $null = Resolve-DestinationOnD (Join-Path $cache $legacyChild)
+}
+$moduleCache = Resolve-DestinationOnD (Join-Path $work 'module-cache')
+$buildCache = Resolve-DestinationOnD (Join-Path $work 'build-cache')
+$goPath = Resolve-DestinationOnD (Join-Path $work 'gopath')
 $appData = Resolve-DestinationOnD (Join-Path $work 'user-config')
 $localAppData = Resolve-DestinationOnD (Join-Path $work 'user-local')
 $null = New-Item -ItemType Directory -Force -Path $cache, $work, $temporary, $moduleCache, $buildCache, $goPath, $appData, $localAppData

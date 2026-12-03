@@ -92,7 +92,7 @@ jobs:
         timeout-minutes: 12
         run: |
           $ErrorActionPreference = 'Stop'
-          $cacheRoot = 'D:\h0-go-sdk-ci'
+          $cacheRoot = Join-Path 'D:\' ('h0-go-sdk-ci-' + [guid]::NewGuid().ToString('N'))
           $env:TEMP = Join-Path $cacheRoot 'tmp'
           $env:TMP = $env:TEMP
           $env:GOTMPDIR = $env:TEMP
@@ -124,7 +124,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: h0-go-sdk-replay-windows-x64
-          path: D:\h0-go-sdk-ci\*\trial-result.json
+          path: D:\h0-go-sdk-ci-*\*\trial-result.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

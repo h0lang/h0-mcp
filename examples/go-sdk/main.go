@@ -94,6 +94,9 @@ func sessionTrial(r *report, number int, cases []string, binary string) (err err
 		if observation["native_exited"] != true && err == nil {
 			err = fmt.Errorf("native child was not reaped after close")
 		}
+		if (command.ProcessState == nil || !command.ProcessState.Success()) && err == nil {
+			err = fmt.Errorf("native child did not exit successfully")
+		}
 	}()
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
