@@ -71,7 +71,9 @@ def main(argv):
         return fd
 
     os.close(open_trace())
-    workers_started = False
+    ownership_lock = threading.Lock()
+    startup_allowed = True
+    pipe_owners = {'stdin': False, 'stdout': False}
     process = subprocess.Popen([binary, *child_args], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, bufsize=0)
     try:
@@ -223,9 +225,15 @@ def main(argv):
 
         # Raw daemon I/O never holds Python's standard-stream buffered locks. Main
         # must not join a writer blocked on a caller that stopped reading.
-        workers_started = True
-        threading.Thread(target=forward_input, daemon=True).start()
-        threading.Thread(target=forward_output, daemon=True).start()
+        def run_worker(pipe, target):
+            with ownership_lock:
+                if not startup_allowed:
+                    return
+                pipe_owners[pipe] = True
+            target()
+
+        threading.Thread(target=run_worker, args=('stdin', forward_input), daemon=True).start()
+        threading.Thread(target=run_worker, args=('stdout', forward_output), daemon=True).start()
         while True:
             if fatal.is_set():
                 raise RuntimeError('I/O forwarding failed') from failures.get()
@@ -243,16 +251,18 @@ def main(argv):
                     input_condition.wait(timeout=0.01)
             fatal.wait(timeout=0.01)
     finally:
+        with ownership_lock:
+            # A late-starting worker must not touch a pipe cleanup owns.
+            startup_allowed = False
+            unowned = [name for name, claimed in pipe_owners.items() if not claimed]
         try:
             stop_child(process)
         finally:
-            if not workers_started:
-                # No daemon owns these raw descriptors during setup failure.
-                for stream in (process.stdin, process.stdout):
-                    try:
-                        stream.close()
-                    except OSError:
-                        pass
+            for name in unowned:
+                try:
+                    getattr(process, name).close()
+                except OSError:
+                    pass
         # Active I/O workers retain their descriptors until worker/process
         # teardown, avoiding reuse races with an in-flight raw syscall.
 

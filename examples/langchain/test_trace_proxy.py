@@ -336,6 +336,122 @@ class TraceProxyTests(unittest.TestCase):
     def test_post_spawn_setup_KeyboardInterrupt_reaps_owned_child_and_closes_pipes(self):
         self.check_post_spawn_setup_cleanup('interrupt')
 
+    def check_worker_start_cleanup(self, number, kind, after_start=False):
+        wrapper=self.root/'worker-start-fault.py'
+        ready=self.root/'owned-native-ready'
+        report=self.root/'ownership.json'
+        script = r"""import json,os,runpy,subprocess,sys,threading,time
+from pathlib import Path
+original_popen=subprocess.Popen
+original_start=threading.Thread.start
+original_read=os.read
+owned=[]
+armed=False
+starts=0
+injected=False
+entered=threading.Event()
+def spawn(*args,**kwargs):
+ global armed
+ child=original_popen(*args,**kwargs)
+ owned.append(child)
+ end=time.monotonic()+8
+ while not Path(READY).exists():
+  if time.monotonic()>end: raise RuntimeError('Owned child fixture not ready')
+  time.sleep(.01)
+ armed=True
+ return child
+def read(fd,size):
+ if owned and ((NUMBER==1 and fd==0) or (NUMBER==2 and fd==owned[0].stdout.fileno())):
+  entered.set()
+ return original_read(fd,size)
+def start(worker,*args,**kwargs):
+ global starts,injected
+ if not armed: return original_start(worker,*args,**kwargs)
+ starts+=1
+ if starts!=NUMBER: return original_start(worker,*args,**kwargs)
+ if AFTER_START:
+  original_start(worker,*args,**kwargs)
+  if not entered.wait(4): raise RuntimeError('Real worker did not reach its raw read')
+ injected=True
+ if KIND=='interrupt': raise KeyboardInterrupt('worker start interruption')
+ raise RuntimeError('worker start failure')
+subprocess.Popen=spawn
+threading.Thread.start=start
+os.read=read
+status=0
+try:
+ proxy=sys.argv[1]
+ sys.argv=sys.argv[1:]
+ runpy.run_path(proxy,run_name='__main__')
+except SystemExit as error:
+ status=error.code
+finally:
+ armed=False
+ subprocess.Popen=original_popen
+ threading.Thread.start=original_start
+ os.read=original_read
+ state={'fault_injected':injected,'owned_children':len(owned),'actual_worker_read_entered':entered.is_set()}
+ if owned:
+  child=owned[0]
+  state.update(child_reaped_before_fixture_cleanup=child.poll() is not None,stdin_closed_before_fixture_cleanup=child.stdin.closed,stdout_closed_before_fixture_cleanup=child.stdout.closed)
+  if child.poll() is None:
+   child.terminate()
+   try: child.wait(timeout=1)
+   except subprocess.TimeoutExpired: child.kill();child.wait(timeout=3)
+  # Never close descriptors that a successfully started worker can still own.
+  if NUMBER==1 and not AFTER_START: child.stdin.close()
+  if not AFTER_START or NUMBER==1: child.stdout.close()
+ Path(REPORT).write_text(json.dumps(state))
+sys.exit(status)
+"""
+        settings=('READY='+repr(str(ready))+'\nREPORT='+repr(str(report))+
+                  '\nNUMBER='+str(number)+'\nKIND='+repr(kind)+
+                  '\nAFTER_START='+repr(after_start)+'\n')
+        wrapper.write_text(settings+script,encoding='utf-8')
+        child=('import sys\nfrom pathlib import Path\n'
+               f'Path({str(ready)!r}).write_text("ready")\n'
+               'sys.stdin.buffer.read()\n')
+        self.proxy=subprocess.Popen([sys.executable,'-O','-B',str(wrapper),
+                                     str(OPTIONS.proxy),sys.executable,str(self.trace),
+                                     '-u','-c',child],stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        # Keep caller input open until failure cleanup and observation complete.
+        self.proxy.wait(timeout=10)
+        self.finish(expected=130 if kind=='interrupt' else 1)
+        state=json.loads(report.read_text())
+        self.assertTrue(state['fault_injected'],'Worker-start fault was not injected')
+        self.assertEqual(state['owned_children'],1)
+        self.assertTrue(state['child_reaped_before_fixture_cleanup'])
+        if after_start:
+            self.assertTrue(state['actual_worker_read_entered'])
+            pipe='stdin' if number==1 else 'stdout'
+            self.assertFalse(state[pipe+'_closed_before_fixture_cleanup'],
+                             'Cleanup closed an active worker descriptor')
+        else:
+            self.assertTrue(state['stdout_closed_before_fixture_cleanup'],
+                            'Unowned stdout pipe remained open after start failure')
+            if number==1:
+                self.assertTrue(state['stdin_closed_before_fixture_cleanup'],
+                                'Unowned stdin pipe remained open after start failure')
+
+    def test_first_worker_start_failure_closes_unowned_pipes(self):
+        self.check_worker_start_cleanup(1,'exception')
+
+    def test_second_worker_start_failure_closes_unowned_stdout(self):
+        self.check_worker_start_cleanup(2,'exception')
+
+    def test_first_worker_start_interrupt_closes_unowned_pipes(self):
+        self.check_worker_start_cleanup(1,'interrupt')
+
+    def test_second_worker_start_interrupt_closes_unowned_stdout(self):
+        self.check_worker_start_cleanup(2,'interrupt')
+
+    def test_first_worker_real_start_then_interrupt_preserves_owned_pipe(self):
+        self.check_worker_start_cleanup(1,'interrupt',after_start=True)
+
+    def test_second_worker_real_start_then_interrupt_preserves_owned_pipe(self):
+        self.check_worker_start_cleanup(2,'interrupt',after_start=True)
+
     def test_child_exit_seven_propagates(self):
         self.start('sys.exit(7)\n')
         self.finish(expected=7)
