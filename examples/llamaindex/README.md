@@ -12,7 +12,7 @@ In this pinned adapter/core combination, FunctionTool's visible text block conta
 
 ## Run on Windows x64
 
-Use 64-bit Python 3.12. The selected wheel hashes target Windows/Python 3.12. Download [the released native image](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe) and place it beside these files. Before installing, set task-local temporary and cache paths in PowerShell:
+Use 64-bit Python 3.12. The selected wheel hashes target Windows/Python 3.12; the replay checks that major/minor version before executing the server. The verifier accepts final Python 3.12 patch-version metadata, while the measured native run remains specifically Python 3.12.14. Synthetic verifier metadata controls do not claim execution with another patch-level interpreter. Download [the released native image](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe) and place it beside these files. Before installing, set task-local temporary and cache paths in PowerShell:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -44,7 +44,7 @@ On this project, use a D-drive task directory for the checkout and all paths abo
 
 The report path must be new; an existing report is not overwritten. The script prepares Windows asyncio's standard wake-up socketpair before installing an audit hook that rejects subsequent socket connections and hostname lookups during SDK imports and replay. Dependency installation requires network access separately. This hook is a local observation guard, not an operating-system sandbox.
 
-The SDK is invoked directly; no model or Agent is instantiated. The original measured process received a filtered environment without API credentials. Run this fixture in a clean environment when reproducing it. The offline verifier and its 22 malformed-report controls require only the Python standard library, perform no SDK or native execution, and also work with Python optimization enabled.
+The SDK is invoked directly; no model or Agent is instantiated. The original measured process received a filtered environment without API credentials. Run this fixture in a clean environment when reproducing it. The offline verifier and its 28 malformed-report controls require only the Python standard library, perform no SDK or native execution, and also work with Python optimization enabled. Two additional synthetic patch-version metadata controls check that the verifier does not reject another final Python 3.12 patch version.
 
 Development initially exposed two fixture mistakes: the first network guard rejected Python's own wake-up socketpair, and the second used obsolete camelCase SDK Python attributes. Those failed runs were retained separately; the corrected run uses the SDK's snake_case attributes. Neither failed run is counted among the 48 passing comparisons.
 

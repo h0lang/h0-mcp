@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 
 NATIVE_SHA = '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1'
@@ -19,7 +20,7 @@ def need(value, message):
 def verify(report):
     need(report['passed'] is True, 'Replay did not pass')
     need(report['versions'] == VERSIONS, 'Wrong SDK versions')
-    need(report['python'] == '3.12.14' and report['platform'] == 'Windows x64', 'Wrong measured platform')
+    need(isinstance(report['python'], str) and re.fullmatch(r'3\.12\.(0|[1-9][0-9]*)', report['python']) is not None and report['platform'] == 'Windows x64', 'Wrong Python wheel ABI or platform')
     need(report['native_bytes'] == 49152 and report['native_sha256'] == report['native_sha256_after'] == NATIVE_SHA, 'Wrong native image')
     need(type(report['model_calls']) is int and report['model_calls'] == 0, 'Model calls outside scope')
     need(report['network_attempts'] == [], 'Network attempt outside scope')

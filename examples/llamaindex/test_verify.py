@@ -14,8 +14,16 @@ if __name__ == '__main__':
     baseline = json.loads(Path(sys.argv[1]).read_bytes())
     if verify(baseline) != 48:
         raise RuntimeError('Baseline failed')
+    for patch in ('3.12.0', '3.12.15'):
+        candidate = copy.deepcopy(baseline)
+        candidate['python'] = patch
+        if verify(candidate) != 48:
+            raise RuntimeError('Compatible Python metadata rejected')
     cases = [
         (['passed'], False), (['versions', 'mcp'], '2.0.0'),
+        (['python'], '3.11.14'), (['python'], '3.13.0'),
+        (['python'], '3.12'), (['python'], '3.12.14rc1'),
+        (['python'], '3.12.14\n'), (['python'], 3.12),
         (['reference_comparisons'], 47), (['contexts'], baseline['contexts'][:3]),
         (['native_sha256_after'], '0' * 64), (['model_calls'], 1),
         (['network_attempts'], ['socket.connect']),
@@ -43,4 +51,4 @@ if __name__ == '__main__':
         except (KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
         raise RuntimeError('Malformed report accepted: ' + repr(path))
-    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases), 'SDK_or_model_executed': False}))
+    print(json.dumps({'passed': True, 'negative_controls_rejected': len(cases), 'compatible_patch_metadata_controls': 2, 'other_patch_interpreters_executed': False, 'SDK_or_model_executed': False}))

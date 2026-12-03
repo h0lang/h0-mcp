@@ -40,6 +40,7 @@ NAMES = ['h0_base64', 'h0_cabi_layout', 'h0_merkle_root', 'h0_sha256']
 
 async def run(native, report):
     require(platform.system() == 'Windows' and platform.machine().lower() in ('amd64', 'x86_64'), 'Measured platform is Windows x64')
+    require(sys.version_info[:2] == (3, 12), 'The selected wheel lock targets Python 3.12')
     for name, expected in VERSIONS.items():
         require(importlib.metadata.version(name) == expected, 'Unexpected SDK version: ' + name)
     image = native.read_bytes()
