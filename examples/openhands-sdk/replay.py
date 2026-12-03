@@ -163,7 +163,7 @@ def run_replay(args, output, native, verified_digest, verified_size):
             address = values[1]
             if isinstance(address, tuple) and address[0] not in ["127.0.0.1", "::1"]:
                 blocked.append(True)
-                raise ReplayError("Outbound network is disabled during the replay")
+                raise ReplayError("Non-loopback socket.connect audit event rejected")
 
     sys.addaudithook(audit)
     children = []
@@ -272,7 +272,8 @@ def run_replay(args, output, native, verified_digest, verified_size):
         if not started_cycles_verified:
             failure = ReplayError("Owned native child lifecycle verification failed")
             proof["error"] = {"type": "ReplayError", "message": str(failure)}
-        proof["blocked_outbound_connect_count"] = len(blocked)
+        proof["blocked_socket_connect_audit_count"] = len(blocked)
+        proof["connection_audit_scope"] = "socket.connect events only; not complete network isolation"
         proof["completed"] = completed
         proof["passed"] = completed and failure is None and proof["cleanup"]["lifecycle_verified"]
         (output / "proof.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
