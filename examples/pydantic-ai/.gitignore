@@ -1,0 +1,9 @@
+.venv/
+.h0-replay-work/
+.test-work/
+tmp/
+config/
+local/
+cache/
+result.json
+__pycache__/
