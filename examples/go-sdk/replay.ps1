@@ -1,7 +1,7 @@
 #requires -Version 7.4
 param(
     [Parameter(Mandatory = $true)][string]$Binary,
-    [string]$CacheRoot = 'D:\h0-go-sdk-replay-cache',
+    [string]$CacheRoot = (Join-Path $PSScriptRoot '.h0-go-sdk-replay-cache'),
     [ValidatePattern('^(local|[0-9a-f]{40})$')][string]$SourceRevision = 'local'
 )
 $ErrorActionPreference = 'Stop'
@@ -70,22 +70,21 @@ function Write-ProtectedReplayReport([string]$Path, [scriptblock]$Produce, [stri
         Write-Output 'H0_GO_REPLAY_REPORT_END'
     } finally { $stream.Dispose() }
 }
-function Resolve-DestinationOnD([string]$Path, [int]$Depth = 0) {
+function Resolve-DirectoryDestination([string]$Path, [int]$Depth = 0) {
     if ($Depth -gt 40) { throw 'CacheRoot link depth exceeded' }
     $full = [IO.Path]::GetFullPath($Path)
-    if ([IO.Path]::GetPathRoot($full) -ine 'D:\') { throw 'CacheRoot must be on D:' }
-    $effective = 'D:\'
-    foreach ($part in $full.Substring(3).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
+    $root = [IO.Path]::GetPathRoot($full)
+    if ([string]::IsNullOrEmpty($root)) { throw 'CacheRoot requires an absolute Windows filesystem path' }
+    $effective = $root
+    foreach ($part in $full.Substring($root.Length).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
         $effective = Join-Path $effective $part
         if (Test-Path -LiteralPath $effective) {
             $item = Get-Item -LiteralPath $effective -Force
             if (-not $item.PSIsContainer) { throw 'CacheRoot must be a directory' }
             $target = $item.ResolveLinkTarget($true)
             if ($null -ne $target) {
-                if ([IO.Path]::GetPathRoot($target.FullName) -ine 'D:\') { throw 'CacheRoot target must stay on D:' }
-                $effective = Resolve-DestinationOnD $target.FullName ($Depth + 1)
+                $effective = Resolve-DirectoryDestination $target.FullName ($Depth + 1)
             }
-            if ([IO.Path]::GetPathRoot($effective) -ine 'D:\') { throw 'CacheRoot target must stay on D:' }
         }
     }
     return $effective
@@ -111,7 +110,10 @@ function Open-AnchoredPath([string]$Path, [bool]$Directory) {
     $flags = [uint32]2097280
     if ($Directory) { $flags = [uint32]35651584 }
     $nativePath = $Path
-    if (-not $nativePath.StartsWith('\\?\')) { $nativePath = '\\?\' + [IO.Path]::GetFullPath($nativePath) }
+    if (-not $nativePath.StartsWith('\\?\')) {
+        $nativePath = [IO.Path]::GetFullPath($nativePath)
+        $nativePath = if ($nativePath.StartsWith('\\')) { '\\?\UNC\' + $nativePath.Substring(2) } else { '\\?\' + $nativePath }
+    }
     $handle = $restoreNative::Open($nativePath, [uint32]2147483648, [uint32]1, [IntPtr]::Zero, [uint32]3, $flags, [IntPtr]::Zero)
     if ($handle.ToInt64() -eq -1) { throw "Could not anchor path: $Path" }
     return Confirm-AnchoredHandle $Path $handle $Directory
@@ -131,8 +133,9 @@ function Confirm-AnchoredHandle([string]$Path, [IntPtr]$handle, [bool]$Directory
             $name.Capacity = [int]$length + 1
         }
         $final = $name.ToString()
-        if ($final.StartsWith('\\?\')) { $final = $final.Substring(4) }
-        if ([IO.Path]::GetPathRoot($final) -ine 'D:\') { throw 'Anchored path must resolve to D:' }
+        if ($final.StartsWith('\\?\UNC\')) { $final = '\\' + $final.Substring(8) }
+        elseif ($final.StartsWith('\\?\')) { $final = $final.Substring(4) }
+        if (-not [IO.Path]::IsPathFullyQualified($final)) { throw 'Anchored path requires an absolute Windows filesystem path' }
         $pathHandles.Add($handle)
         return $final
     } catch {
@@ -142,23 +145,23 @@ function Confirm-AnchoredHandle([string]$Path, [IntPtr]$handle, [bool]$Directory
         if ($buffer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer) }
     }
 }
-function New-AnchoredDirectoryOnD([string]$Path) {
-    $full = Resolve-DestinationOnD $Path
-    $current = Open-AnchoredPath 'D:\' $true
-    foreach ($part in $full.Substring(3).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
+function New-AnchoredDirectory([string]$Path) {
+    $full = Resolve-DirectoryDestination $Path
+    $root = [IO.Path]::GetPathRoot($full)
+    $current = Open-AnchoredPath $root $true
+    foreach ($part in $full.Substring($root.Length).Split([char[]]@([char]92, [char]47), [StringSplitOptions]::RemoveEmptyEntries)) {
         $candidate = Join-Path $current $part
-        if (-not (Test-Path -LiteralPath $candidate)) { $null = New-Item -ItemType Directory -Path $candidate }
-        $current = Open-AnchoredPath $candidate $true
+        if (Test-Path -LiteralPath $candidate) { $current = Open-AnchoredPath $candidate $true }
+        else { $current = New-FreshAnchoredDirectory $current $part }
     }
     return $current
 }
-function New-FreshAnchoredDirectoryOnD([string]$Parent, [string]$Name) {
-    if ($Name -notmatch '^[a-z0-9-]+$') { throw 'Invalid fresh directory name' }
+function New-FreshAnchoredDirectory([string]$Parent, [string]$Name) {
+    if ([string]::IsNullOrEmpty($Name) -or $Name -in @('.', '..') -or $Name.IndexOfAny([char[]]'\/:') -ge 0) { throw 'Invalid fresh directory name' }
     $full = [IO.Path]::GetFullPath((Join-Path $Parent $Name))
-    if ([IO.Path]::GetPathRoot($full) -ine 'D:\') { throw 'Fresh directory must stay on D:' }
     # NtCreateFile FILE_CREATE atomically creates and returns the locked directory.
     # Every ancestor is already held. Existing directories and reparse points fail.
-    $nativeName = '\??\' + $full
+    $nativeName = if ($full.StartsWith('\\')) { '\??\UNC\' + $full.Substring(2) } else { '\??\' + $full }
     $length = [Text.Encoding]::Unicode.GetByteCount($nativeName)
     if ($length -gt 65532) { throw 'Fresh directory name is too long' }
     $text = [Runtime.InteropServices.Marshal]::StringToHGlobalUni($nativeName)
@@ -187,20 +190,20 @@ function New-FreshAnchoredDirectoryOnD([string]$Parent, [string]$Name) {
         foreach ($buffer in @($statusBlock, $attributes, $unicode, $text)) { [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer) }
     }
 }
-$CacheRoot = Resolve-DestinationOnD $CacheRoot
+$CacheRoot = Resolve-DirectoryDestination ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheRoot))
 $go = (Get-Command go -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $binaryPath = (Resolve-Path -LiteralPath $Binary -ErrorAction Stop).Path
 if ((Get-Item -LiteralPath $binaryPath).Length -ne 49152) { throw 'Native binary size mismatch' }
 if ((Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash -ine '444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1') { throw 'Native binary SHA-256 mismatch' }
 try {
-$cache = New-AnchoredDirectoryOnD $CacheRoot
-$work = New-FreshAnchoredDirectoryOnD $cache ([guid]::NewGuid().ToString('N'))
-$temporary = New-FreshAnchoredDirectoryOnD $work 'tmp'
-$moduleCache = New-FreshAnchoredDirectoryOnD $work 'module-cache'
-$buildCache = New-FreshAnchoredDirectoryOnD $work 'build-cache'
-$goPath = New-FreshAnchoredDirectoryOnD $work 'gopath'
-$appData = New-FreshAnchoredDirectoryOnD $work 'user-config'
-$localAppData = New-FreshAnchoredDirectoryOnD $work 'user-local'
+$cache = New-AnchoredDirectory $CacheRoot
+$work = New-FreshAnchoredDirectory $cache ([guid]::NewGuid().ToString('N'))
+$temporary = New-FreshAnchoredDirectory $work 'tmp'
+$moduleCache = New-FreshAnchoredDirectory $work 'module-cache'
+$buildCache = New-FreshAnchoredDirectory $work 'build-cache'
+$goPath = New-FreshAnchoredDirectory $work 'gopath'
+$appData = New-FreshAnchoredDirectory $work 'user-config'
+$localAppData = New-FreshAnchoredDirectory $work 'user-local'
 $referenceGoEnvironment = [ordered]@{
     GOOS = 'windows'; GOARCH = 'amd64'; GOAMD64 = 'v1'; CGO_ENABLED = '0'
     GOEXPERIMENT = ''; GODEBUG = ''; GOROOT = ''; GOFIPS140 = 'off'
@@ -240,7 +243,8 @@ $locationPushed = $true
     if ($LASTEXITCODE -ne 0) { throw 'Go telemetry configuration failed' }
     $utf8 = [Text.UTF8Encoding]::new($false, $true)
     $telemetryDirectory = $utf8.GetString((Read-ReplayProcessBytes $go @('env', 'GOTELEMETRYDIR'))).Trim()
-    $null = Resolve-DestinationOnD $telemetryDirectory
+    $resolvedTelemetry = Resolve-DirectoryDestination $telemetryDirectory
+    if (-not $resolvedTelemetry.StartsWith($appData.TrimEnd([char]92) + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Go telemetry directory escaped isolated configuration' }
     $telemetryMode = $utf8.GetString((Read-ReplayProcessBytes $go @('telemetry'))).Trim()
     if ($telemetryMode -ne 'off') { throw 'Go telemetry was not disabled in isolated configuration' }
     Write-Output "Go telemetry isolated: off; directory: $telemetryDirectory"
@@ -265,7 +269,7 @@ $locationPushed = $true
         $sourceHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     Write-ProtectedReplayReport $resultFile {
-        Read-ReplayProcessBytes $go @('run', '-mod=readonly', '-trimpath', '.', $binaryPath)
+        Read-ReplayProcessBytes $go @('run', '-mod=readonly', '-trimpath', '.', '--work-root', $work, $binaryPath)
     } $SourceRevision $sourceHashes
     Write-Output "Replay passed: 24 reference comparisons, 12 pings, 2 native sessions. Result: $resultFile"
 } finally {

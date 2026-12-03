@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,17 +87,30 @@ func identifyBuild(r *report) error {
 }
 
 func run(r *report) error {
-	if len(os.Args) != 2 {
-		return fmt.Errorf("usage: trial.exe PATH_TO_RELEASED_H0_MCP")
+	flags := flag.NewFlagSet("h0-go-replay", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	workRoot := flags.String("work-root", "", "writable folder for protected native staging")
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		return err
 	}
-	binary, err := filepath.Abs(os.Args[1])
+	if flags.NArg() != 1 {
+		return fmt.Errorf("usage: trial.exe [--work-root FOLDER] PATH_TO_RELEASED_H0_MCP")
+	}
+	if *workRoot == "" {
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		*workRoot = filepath.Join(filepath.Dir(executable), ".h0-go-sdk-replay-cache")
+	}
+	binary, err := filepath.Abs(flags.Arg(0))
 	if err != nil {
 		return err
 	}
 	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(binary), ".exe") {
 		return fmt.Errorf("Windows replay requires an explicit .exe path")
 	}
-	staged, err := stageNative(binary)
+	staged, err := stageNative(binary, *workRoot)
 	if err != nil {
 		return err
 	}

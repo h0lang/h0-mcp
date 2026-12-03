@@ -12,6 +12,20 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if strings.EqualFold(filepath.Base(os.Args[0]), "go.exe") && os.Getenv("H0_PORTABLE_PROBE_REPORT") != "" {
+		values := map[string]string{"GOCACHE": os.Getenv("GOCACHE"), "TEMP": os.Getenv("TEMP"), "APPDATA": os.Getenv("APPDATA")}
+		folder := filepath.Dir(filepath.Dir(os.Getenv("GOCACHE")))
+		values["cache_rename_blocked"] = "false"
+		if err := os.Rename(folder, folder+"-moved"); err != nil {
+			values["cache_rename_blocked"] = "true"
+		}
+		data, _ := json.Marshal(values)
+		if err := os.WriteFile(os.Getenv("H0_PORTABLE_PROBE_REPORT"), data, 0600); err != nil {
+			os.Exit(96)
+		}
+		os.Exit(17)
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "--h0-owned-working-directory" {
 		directory, err := os.Getwd()
 		if err != nil {
@@ -58,7 +72,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestNativeNonzeroExitRejectedAfterValidResponses(t *testing.T) {
-	fixture, stageErr := stageNative(nativeFixture(t))
+	fixture, stageErr := stageNative(nativeFixture(t), t.TempDir())
 	if stageErr != nil {
 		t.Fatal(stageErr)
 	}
@@ -101,14 +115,14 @@ func TestStagedImageRemainsProtectedAcrossSessions(t *testing.T) {
 	if err := os.WriteFile(source, blob, 0600); err != nil {
 		t.Fatal(err)
 	}
-	staged, err := stageNative(source)
+	staged, err := stageNative(source, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	directory := filepath.Dir(staged.Path)
 	defer staged.Close()
-	if staged.Path == source || !strings.EqualFold(filepath.VolumeName(staged.Path), "D:") {
-		t.Fatal("image was not staged on D:")
+	if staged.Path == source || len(staged.ancestors) < 2 {
+		t.Fatal("image was not staged below an anchored selected folder")
 	}
 	replacement, err := os.ReadFile(os.Args[0])
 	if err != nil {
@@ -161,7 +175,7 @@ func TestCleanupPreservesUnownedAndReplacementFiles(t *testing.T) {
 	if got, err := os.ReadFile(path); err != nil || string(got) != string(content) {
 		t.Fatal("cleanup changed an unowned file")
 	}
-	staged, err := stageNative(nativeFixture(t))
+	staged, err := stageNative(nativeFixture(t), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,37 +190,45 @@ func TestCleanupPreservesUnownedAndReplacementFiles(t *testing.T) {
 	}
 }
 
-func TestCacheRootOutsideDRejectedBeforeWriting(t *testing.T) {
+func TestCacheRootFileRejectedWithoutMutation(t *testing.T) {
 	fixture := nativeFixture(t)
-	cache := `C:\h0-cache-must-not-exist-` + filepath.Base(t.TempDir())
+	cache := filepath.Join(t.TempDir(), "owned-file")
+	if err := os.WriteFile(cache, []byte("preserve"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
 	output, err := command.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "CacheRoot must be on D:") {
-		t.Fatalf("unexpected result: %s %v", output, err)
+	if err == nil || !strings.Contains(string(output), "CacheRoot must be a directory") {
+		t.Fatalf("%s %v", output, err)
 	}
-	if _, err := os.Stat(cache); !os.IsNotExist(err) {
-		t.Fatal("rejected C: cache destination exists")
+	if content, err := os.ReadFile(cache); err != nil || string(content) != "preserve" {
+		t.Fatal("selected file changed")
 	}
 }
 
-func TestCacheRootJunctionOutsideDRejectedBeforeWriting(t *testing.T) {
+func TestSelectedJunctionResolvesToHeldTarget(t *testing.T) {
 	fixture := nativeFixture(t)
 	directory := t.TempDir()
-	junction := filepath.Join(directory, "junction")
-	create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_JUNCTION -Target 'C:\Windows' | Out-Null`)
-	create.Env = append(os.Environ(), "H0_TEST_JUNCTION="+junction)
-	if output, err := create.CombinedOutput(); err != nil {
-		t.Fatalf("create owned D: junction: %s %v", output, err)
+	target := filepath.Join(directory, "real target")
+	alias := filepath.Join(directory, "alias")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
 	}
-	leaf := "h0-cache-must-not-exist-" + filepath.Base(directory)
-	cache := filepath.Join(junction, leaf)
-	command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
-	output, err := command.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "CacheRoot target must stay on D:") {
-		t.Fatalf("unexpected result: %s %v", output, err)
+	command := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_ALIAS -Target $env:H0_TEST_TARGET | Out-Null`)
+	command.Env = append(os.Environ(), "H0_TEST_ALIAS="+alias, "H0_TEST_TARGET="+target)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("%s %v", output, err)
 	}
-	if _, err := os.Stat(filepath.Join(`C:\Windows`, leaf)); !os.IsNotExist(err) {
-		t.Fatal("rejected junction target cache exists")
+	staged, err := stageNative(fixture, filepath.Join(alias, "nested"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Close()
+	if !strings.HasPrefix(strings.ToLower(staged.Path), strings.ToLower(target+string(os.PathSeparator))) {
+		t.Fatal("configured link was not resolved")
+	}
+	if err := os.Rename(target, target+"-moved"); err == nil {
+		t.Fatal("resolved target was not anchored")
 	}
 }
 
@@ -239,13 +261,14 @@ func main(){
 		t.Run(child, func(t *testing.T) {
 			cache := t.TempDir()
 			junction := filepath.Join(cache, child)
+			ownedTarget := t.TempDir()
 			if child == "build-cache" {
 				if err := os.WriteFile(junction, []byte("unused legacy file"), 0600); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_JUNCTION -Target 'C:\Windows' | Out-Null`)
-				create.Env = append(os.Environ(), "H0_TEST_JUNCTION="+junction)
+				create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_JUNCTION -Target $env:H0_TEST_TARGET | Out-Null`)
+				create.Env = append(os.Environ(), "H0_TEST_JUNCTION="+junction, "H0_TEST_TARGET="+ownedTarget)
 				if output, err := create.CombinedOutput(); err != nil {
 					t.Fatalf("create owned D: child junction: %s %v", output, err)
 				}
@@ -287,7 +310,7 @@ func main(){
 				}
 			} else {
 				target, err := os.Readlink(junction)
-				if err != nil || !strings.EqualFold(filepath.Clean(target), `C:\Windows`) {
+				if err != nil || !strings.EqualFold(filepath.Clean(target), ownedTarget) {
 					t.Fatal("legacy junction changed")
 				}
 			}
@@ -301,24 +324,42 @@ func main(){
 	}
 }
 
-func TestNestedJunctionAncestorsOutsideDRejectedBeforeWriting(t *testing.T) {
+func TestNestedSelectedAncestorsRemainLockedAcrossSessions(t *testing.T) {
 	fixture := nativeFixture(t)
-	directory := t.TempDir()
-	redirect := filepath.Join(directory, "redirect")
-	alias := filepath.Join(directory, "alias")
-	create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_REDIRECT -Target 'C:\Windows' | Out-Null; New-Item -ItemType Junction -Path $env:H0_TEST_ALIAS -Target (Join-Path $env:H0_TEST_REDIRECT 'System32') | Out-Null`)
-	create.Env = append(os.Environ(), "H0_TEST_REDIRECT="+redirect, "H0_TEST_ALIAS="+alias)
-	if output, err := create.CombinedOutput(); err != nil {
-		t.Fatalf("create owned nested D: junctions: %s %v", output, err)
+	base := t.TempDir()
+	selected := filepath.Join(base, "selected parent", "missing child", "workspace")
+	staged, err := stageNative(fixture, selected)
+	if err != nil {
+		t.Fatal(err)
 	}
-	cache := filepath.Join(alias, "h0-cache-must-not-exist-"+filepath.Base(directory))
-	command := exec.Command("pwsh", "-NoProfile", "-File", "replay.ps1", "-Binary", fixture, "-CacheRoot", cache)
-	output, err := command.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "CacheRoot target must stay on D:") {
-		t.Fatalf("unexpected result: %s %v", output, err)
+	defer staged.Close()
+	ancestors := []string{base, filepath.Join(base, "selected parent"), filepath.Join(base, "selected parent", "missing child"), selected, filepath.Dir(staged.Path)}
+	if len(staged.ancestors) < len(ancestors) {
+		t.Fatal("incomplete ancestor inventory")
 	}
-	if _, err := os.Stat(filepath.Join(`C:\Windows\System32`, filepath.Base(cache))); !os.IsNotExist(err) {
-		t.Fatal("nested junction output exists")
+	for session := 1; session <= 2; session++ {
+		for _, path := range ancestors {
+			if err := os.Rename(path, path+"-moved"); err == nil {
+				t.Fatalf("ancestor could be renamed: %s", path)
+			}
+		}
+		var result report
+		if err := sessionTrial(&result, session, []string{"nested protected path"}, staged.Path); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Comparisons) != 2 || result.PingChecks != 1 || result.Sessions[0]["native_exit_code"] != 0 {
+			t.Fatal("nested replay failed")
+		}
+	}
+	staged.Close()
+	for index := len(ancestors) - 1; index >= 0; index-- {
+		path := ancestors[index]
+		if err := os.Rename(path, path+"-moved"); err != nil {
+			t.Fatal("ancestor handle not released", err)
+		}
+		if err := os.Rename(path+"-moved", path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -359,7 +400,7 @@ func TestMutablePathNegativeControl(t *testing.T) {
 }
 
 func TestExtensionlessPathRejectedBeforeStaging(t *testing.T) {
-	if _, err := stageNative(filepath.Join(t.TempDir(), "extensionless")); err == nil || !strings.Contains(err.Error(), "explicit .exe path") {
+	if _, err := stageNative(filepath.Join(t.TempDir(), "extensionless"), t.TempDir()); err == nil || !strings.Contains(err.Error(), "explicit .exe path") {
 		t.Fatalf("unexpected result: %v", err)
 	}
 }
@@ -369,58 +410,51 @@ func TestOversizedImageRejected(t *testing.T) {
 	if err := os.WriteFile(path, make([]byte, 49153), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stageNative(path); err == nil || !strings.Contains(err.Error(), "size mismatch") {
+	if _, err := stageNative(path, t.TempDir()); err == nil || !strings.Contains(err.Error(), "size mismatch") {
 		t.Fatalf("unexpected result: %v", err)
 	}
 }
 
-func TestOutsideDTempFallsBackToD(t *testing.T) {
+func TestSelectedRootOverridesInheritedTemp(t *testing.T) {
 	fixture := nativeFixture(t)
-	t.Setenv("TEMP", `C:\not-used-h0-temp`)
-	t.Setenv("TMP", `C:\not-used-h0-temp`)
-	staged, err := stageNative(fixture)
+	base := t.TempDir()
+	selected := filepath.Join(base, "chosen")
+	t.Setenv("TEMP", filepath.Join(base, "unused-temp"))
+	t.Setenv("TMP", filepath.Join(base, "unused-temp"))
+	staged, err := stageNative(fixture, selected)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer staged.Close()
-	if !strings.EqualFold(filepath.VolumeName(staged.Path), "D:") {
-		t.Fatal("staging did not stay on D:")
+	if filepath.Dir(filepath.Dir(staged.Path)) != selected {
+		t.Fatal("staging ignored the selected root")
+	}
+	if _, err := os.Stat(filepath.Join(base, "unused-temp")); !os.IsNotExist(err) {
+		t.Fatal("inherited temp was used")
 	}
 }
 
-func TestStagingIgnoresRetargetedTempAncestor(t *testing.T) {
-	fixture := nativeFixture(t)
+func TestExclusiveNativeDirectoryRejectsExistingEntries(t *testing.T) {
 	directory := t.TempDir()
-	ancestor := filepath.Join(directory, "mutable-temp")
-	if err := os.Mkdir(ancestor, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TEMP", ancestor)
-	t.Setenv("TMP", ancestor)
-	staged, err := stageNative(fixture)
+	_, handles, err := anchorDirectory(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer staged.Close()
-	if staged.root == nil || !strings.EqualFold(filepath.Dir(filepath.Dir(staged.Path)), `D:\`) {
-		t.Fatal("staging path still depends on mutable ancestors")
-	}
-	if err := os.Rename(ancestor, ancestor+"-old"); err != nil {
+	defer func() {
+		for index := len(handles) - 1; index >= 0; index-- {
+			handles[index].Close()
+		}
+	}()
+	parent := handles[len(handles)-1]
+	existing := filepath.Join(directory, "existing")
+	first, err := createLockedDirectory(parent, "existing", existing)
+	if err != nil {
 		t.Fatal(err)
 	}
-	create := exec.Command("pwsh", "-NoProfile", "-Command", `$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:H0_TEST_ANCESTOR -Target 'C:\Windows' | Out-Null`)
-	create.Env = append(os.Environ(), "H0_TEST_ANCESTOR="+ancestor, "TEMP="+directory, "TMP="+directory)
-	if output, err := create.CombinedOutput(); err != nil {
-		t.Fatalf("retarget owned TEMP ancestor: %s %v", output, err)
-	}
-	t.Setenv("TEMP", directory)
-	t.Setenv("TMP", directory)
-	var result report
-	if err := sessionTrial(&result, 1, []string{"held root"}, staged.Path); err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Comparisons) != 2 || result.PingChecks != 1 || result.Sessions[0]["native_exit_code"] != 0 {
-		t.Fatal("retargeted TEMP changed protected session")
+	first.Close()
+	if next, err := createLockedDirectory(parent, "existing", existing); err == nil {
+		next.Close()
+		t.Fatal("existing directory reused")
 	}
 }
 
@@ -501,10 +535,10 @@ func TestFreshDirectoriesRejectExistingJunctions(t *testing.T) {
 $ErrorActionPreference = 'Stop'
 $source = Get-Content -LiteralPath (Join-Path $env:H0_FRESH_SOURCE 'replay.ps1') -Raw -Encoding utf8
 $ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
-$resolver = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DestinationOnD' }, $true)
+$resolver = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Resolve-DirectoryDestination' }, $true)
 Invoke-Expression $resolver.Extent.Text
 $start = $source.IndexOf('# Native calls are defined')
-$end = $source.IndexOf('$CacheRoot = Resolve-DestinationOnD $CacheRoot')
+$end = $source.IndexOf('$CacheRoot = Resolve-DirectoryDestination ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheRoot))')
 Invoke-Expression $source.Substring($start, $end - $start)
 # The prefix contains the native definitions and anchoring functions; the
 # existing caller destination has already been checked by the public resolver.
@@ -518,10 +552,10 @@ try {
         $alias = Join-Path $parent $name
         New-Item -ItemType Junction -Path $alias -Target $target | Out-Null
         # Reproduce the previous cache-child setup following the existing tree.
-        $old = New-AnchoredDirectoryOnD $alias
+        $old = New-AnchoredDirectory $alias
         if ($old -ine $target) { throw 'Old same-drive reuse negative control did not reproduce' }
         $rejected = $false
-        try { New-FreshAnchoredDirectoryOnD $parent $name | Out-Null } catch { $rejected = $true }
+        try { New-FreshAnchoredDirectory $parent $name | Out-Null } catch { $rejected = $true }
         if (-not $rejected -or [IO.File]::ReadAllText($marker) -ne 'existing cache preserved') { throw 'Existing junction cache was reused' }
         Remove-Item -LiteralPath $alias
     }
@@ -531,13 +565,13 @@ try {
     New-Item -ItemType Junction -Path $dangling -Target $missingTarget | Out-Null
     [IO.Directory]::Delete($missingTarget)
     $rejected = $false
-    try { New-FreshAnchoredDirectoryOnD $parent 'dangling' | Out-Null } catch { $rejected = $true }
+    try { New-FreshAnchoredDirectory $parent 'dangling' | Out-Null } catch { $rejected = $true }
     if (-not $rejected -or (Test-Path -LiteralPath $missingTarget)) { throw 'Dangling junction target was created' }
     Remove-Item -LiteralPath $dangling
     $rejected = $false
-    try { New-FreshAnchoredDirectoryOnD $parent 'existing-tree' | Out-Null } catch { $rejected = $true }
+    try { New-FreshAnchoredDirectory $parent 'existing-tree' | Out-Null } catch { $rejected = $true }
     if (-not $rejected) { throw 'Existing ordinary directory was reused' }
-    $fresh = New-FreshAnchoredDirectoryOnD $parent 'fresh'
+    $fresh = New-FreshAnchoredDirectory $parent 'fresh'
     [IO.File]::WriteAllText((Join-Path $fresh 'owned.txt'), 'fresh child writable')
     $renameBlocked = $false
     try { [IO.Directory]::Move($fresh, $fresh + '-moved') } catch { $renameBlocked = $true }
@@ -596,5 +630,76 @@ try {
 	command.Env = append(os.Environ(), "H0_CWD_SOURCE="+source, "H0_CWD_DEFINITION="+definition, "H0_CWD_OUTSIDE="+outside, "H0_CWD_HELPER="+os.Args[0])
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("working-directory regression: %v\n%s", err, output)
+	}
+}
+
+// The actual launcher reaches its first isolated Go command from an unrelated
+// cwd. An owned exit17 helper records destinations and exercises failure cleanup.
+func TestScriptDefaultAndRelativeCacheFromOutsideDirectory(t *testing.T) {
+	fixture := nativeFixture(t)
+	directory := t.TempDir()
+	definition := filepath.Join(directory, "script folder")
+	outside := filepath.Join(directory, "outside cwd")
+	probe := filepath.Join(directory, "probe")
+	for _, path := range []string{definition, outside, probe} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script, err := os.ReadFile("replay.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptPath := filepath.Join(definition, "replay.ps1")
+	if err := os.WriteFile(scriptPath, script, 0600); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(probe, "go.exe"), executable, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"default", "relative"} {
+		t.Run(mode, func(t *testing.T) {
+			expected := filepath.Join(definition, ".h0-go-sdk-replay-cache")
+			args := []string{"-NoProfile", "-File", scriptPath, "-Binary", fixture}
+			if mode == "relative" {
+				args = append(args, "-CacheRoot", filepath.Join("chosen cache", "nested"))
+				expected = filepath.Join(outside, "chosen cache", "nested")
+			}
+			reportPath := filepath.Join(directory, mode+".json")
+			command := exec.Command("pwsh", args...)
+			command.Dir = outside
+			command.Env = append(os.Environ(), "PATH="+probe+string(os.PathListSeparator)+os.Getenv("PATH"), "H0_PORTABLE_PROBE_REPORT="+reportPath)
+			output, err := command.CombinedOutput()
+			if err == nil || !strings.Contains(string(output), "Go telemetry configuration failed") {
+				t.Fatalf("%s %v", output, err)
+			}
+			data, err := os.ReadFile(reportPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var values map[string]string
+			if err := json.Unmarshal(data, &values); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"GOCACHE", "TEMP", "APPDATA"} {
+				relative, err := filepath.Rel(expected, values[key])
+				if err != nil || strings.HasPrefix(relative, "..") || filepath.IsAbs(relative) {
+					t.Fatalf("%s escaped selected folder: %s", key, values[key])
+				}
+			}
+			if values["cache_rename_blocked"] != "true" {
+				t.Fatal("selected folder was not held")
+			}
+			if err := os.Rename(expected, expected+"-released"); err != nil {
+				t.Fatal("failure did not release folder", err)
+			}
+			if err := os.Rename(expected+"-released", expected); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
