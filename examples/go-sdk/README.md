@@ -39,3 +39,5 @@ The source is distributed under Apache License 2.0; see `LICENSE`. H0 and this r
 The client stdout is captured as raw bytes and strictly decoded as UTF-8 for validation, independently of the caller's console code page. Fresh invocation/cache directories are atomically created and locked with Windows FILE_CREATE directory semantics; existing directories and same-drive junctions are rejected instead of reused. Only the caller-selected CacheRoot may resolve existing directory links.
 
 The installed Go toolchain, replay sources and Go-managed cache contents are trusted for compilation and execution. The launcher does not claim protection against hostile concurrent mutation of those contents or of Go's internal build/run handoff. Its explicit executable locks protect the checksum-verified native H0 server. The reference-environment JSON also uses exclusive CreateNew stream creation; retained files have no post-return replacement protection.
+
+Redirected Go processes explicitly use the example directory as their working directory, so invoke replay.ps1 by its absolute path from another directory without changing the caller's location.

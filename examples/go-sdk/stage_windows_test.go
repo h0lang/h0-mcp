@@ -12,6 +12,15 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "--h0-owned-working-directory" {
+		directory, err := os.Getwd()
+		if err != nil {
+			os.Exit(95)
+		}
+		json.NewEncoder(os.Stdout).Encode(directory)
+		os.Exit(0)
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "--h0-owned-report-bytes" {
 		json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"passed": true, "comparisons": make([]int, 24), "ping_checks": 12,
@@ -545,5 +554,47 @@ try {
 	command.Env = append(os.Environ(), "H0_FRESH_SOURCE="+source, "H0_FRESH_TEST="+directory)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("fresh directory regression: %v\n%s", err, output)
+	}
+}
+
+func TestRedirectedGoUsesDefinitionWorkingDirectory(t *testing.T) {
+	directory := t.TempDir()
+	outside := filepath.Join(directory, "outside")
+	definition := filepath.Join(directory, "definition")
+	for _, path := range []string{outside, definition} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `
+$ErrorActionPreference = 'Stop'
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $env:H0_CWD_SOURCE 'replay.ps1'), [ref]$null, [ref]$null)
+$function = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Read-ReplayProcessBytes' }, $true)
+$definition = $function.Extent.Text
+$helper = Join-Path $env:H0_CWD_DEFINITION 'helper.ps1'
+Set-Content -LiteralPath $helper -Value $definition -Encoding utf8
+. $helper
+# Owned negative control reproduces the previous missing WorkingDirectory line.
+$old = $definition.Replace('Read-ReplayProcessBytes', 'Read-OldProcessBytes').Replace('$start.WorkingDirectory = $PSScriptRoot', '')
+$oldHelper = Join-Path $env:H0_CWD_DEFINITION 'old-helper.ps1'
+Set-Content -LiteralPath $oldHelper -Value $old -Encoding utf8
+. $oldHelper
+Push-Location -LiteralPath $env:H0_CWD_DEFINITION
+try {
+    $before = [Text.Encoding]::UTF8.GetString((Read-OldProcessBytes $env:H0_CWD_HELPER @('--h0-owned-working-directory'))) | ConvertFrom-Json
+    $after = [Text.Encoding]::UTF8.GetString((Read-ReplayProcessBytes $env:H0_CWD_HELPER @('--h0-owned-working-directory'))) | ConvertFrom-Json
+    if ($before -ine $env:H0_CWD_OUTSIDE) { throw 'Old working-directory negative control did not reproduce' }
+    if ($after -ine $env:H0_CWD_DEFINITION) { throw 'Redirected process did not use definition directory' }
+} finally { Pop-Location }
+`
+	command := exec.Command("pwsh", "-NoProfile", "-Command", script)
+	command.Dir = outside
+	command.Env = append(os.Environ(), "H0_CWD_SOURCE="+source, "H0_CWD_DEFINITION="+definition, "H0_CWD_OUTSIDE="+outside, "H0_CWD_HELPER="+os.Args[0])
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("working-directory regression: %v\n%s", err, output)
 	}
 }

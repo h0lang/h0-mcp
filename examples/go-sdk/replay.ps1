@@ -10,6 +10,7 @@ if (-not $IsWindows -or [IntPtr]::Size -ne 8) { throw '64-bit Windows PowerShell
 function Read-ReplayProcessBytes([string]$Executable, [string[]]$Arguments) {
     $start = [Diagnostics.ProcessStartInfo]::new($Executable)
     $start.UseShellExecute = $false
+    $start.WorkingDirectory = $PSScriptRoot
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
