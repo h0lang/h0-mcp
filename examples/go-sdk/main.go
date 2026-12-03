@@ -44,6 +44,7 @@ type report struct {
 func run(r *report) error {
  if len(os.Args)!=2 {return fmt.Errorf("usage: trial.exe PATH_TO_RELEASED_H0_MCP")}
  binary,err:=filepath.Abs(os.Args[1]);if err!=nil{return err}
+ if runtime.GOOS=="windows" && !strings.EqualFold(filepath.Ext(binary),".exe"){return fmt.Errorf("Windows replay requires an explicit .exe path")}
  blob,err:=os.ReadFile(binary);if err!=nil{return err}
  hash:=sha256.Sum256(blob)
  r.BinarySHA=hex.EncodeToString(hash[:]);r.BinaryBytes=len(blob)
