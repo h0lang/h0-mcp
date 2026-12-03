@@ -169,4 +169,32 @@ extra_envelope_cases=0
 for direction,fields in [('sent',['unexpected','_meta']),('received',['params','unexpected','_meta'])]:
     for field in fields:
         extra_envelope_cases+=reject('extra-envelope-'+direction+'-'+field,lambda session:extra_envelope_field(session,direction,field),'Invalid request envelope' if direction=='sent' else 'Invalid response envelope',whole_session=True)
-print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases,'pinned_pagination_cases_rejected':pagination_cases,'pinned_descriptor_cases_rejected':schema_cases,'unobserved_result_field_cases_rejected':json_type_cases,'extra_envelope_cases_rejected':extra_envelope_cases}))
+def reject_raw(name,raw,message):
+    negative=work/(name+'.json');negative.write_text(raw,encoding='utf-8')
+    try:verify(negative)
+    except ValueError as error:
+        if str(error)!=message:raise
+    else:raise ValueError('Verifier accepted '+name)
+
+raw_json_cases=0
+for index in range(4):
+    for kind in ['converted-flag','response-id','request-method']:
+        changed=copy.deepcopy(original);session=changed['sessions'][index]
+        if kind=='converted-flag':
+            session['comparisons'][0]['actual']['isError']='OWNED_RAW_VALUE'
+            field='isError';replacement='true, "isError": false'
+        elif kind=='response-id':
+            message=next(row['message'] for row in session['traffic'] if row['direction']=='received')
+            correct=message['id'];message['id']='OWNED_RAW_VALUE'
+            field='id';replacement='-1, "id": '+str(correct)
+        else:
+            message=next(row['message'] for row in session['traffic'] if row['direction']=='sent')
+            correct=message['method'];message['method']='OWNED_RAW_VALUE'
+            field='method';replacement='"owned wrong method", "method": '+json.dumps(correct)
+        raw=json.dumps(changed).replace(json.dumps(field)+': "OWNED_RAW_VALUE"',json.dumps(field)+': '+replacement)
+        reject_raw('duplicate-'+kind+'-'+str(index),raw,'Duplicate JSON object key');raw_json_cases+=1
+for constant in ['NaN','Infinity','-Infinity']:
+    changed=copy.deepcopy(original);changed['owned_extra']='OWNED_RAW_CONSTANT'
+    raw=json.dumps(changed).replace('"OWNED_RAW_CONSTANT"',constant)
+    reject_raw('invalid-constant-'+constant,raw,'Invalid JSON numeric constant');raw_json_cases+=1
+print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases,'pinned_pagination_cases_rejected':pagination_cases,'pinned_descriptor_cases_rejected':schema_cases,'unobserved_result_field_cases_rejected':json_type_cases,'extra_envelope_cases_rejected':extra_envelope_cases,'raw_json_cases_rejected':raw_json_cases}))

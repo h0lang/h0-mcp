@@ -10,8 +10,18 @@ DISCOVERY_PARAMS={'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28
 INITIALIZE_RESULT={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'h0-mcp','version':'1.0.0'}}
 def require(ok,message):
     if not ok:raise ValueError(message)
+def unique_object(pairs):
+    result={}
+    for key,value in pairs:
+        require(key not in result,'Duplicate JSON object key')
+        result[key]=value
+    return result
+
+def invalid_constant(value):
+    raise ValueError('Invalid JSON numeric constant')
+
 def verify(path):
-    report=json.loads(Path(path).read_text(encoding='utf-8'))
+    report=json.loads(Path(path).read_text(encoding='utf-8'),object_pairs_hook=unique_object,parse_constant=invalid_constant)
     require(report['passed'] is True and report['sdk']=='2.0.109','Wrong result or SDK')
     require(report['platform']=='win32' and report['architecture']=='x64' and type(report['model_calls']) is int and report['model_calls']==0,'Wrong execution scope')
     require(type(report['native_bytes']) is int and report['native_bytes']==49152 and report['native_sha256']=='444a2aaec0d013dc9a0292710c1d04762b06ca7e2ba5aff5b9414874170a2fe1','Wrong native release')
