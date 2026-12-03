@@ -131,4 +131,23 @@ def pagination_mutation(session,kind):
 pagination_cases=0
 for kind in ['request-cursor','request-empty-params','response-next-cursor','response-empty-cursor']:
     pagination_cases+=reject(kind,lambda session:pagination_mutation(session,kind),'Pinned initial tool-list request mismatch' if kind.startswith('request') else 'Pinned tool-list response is not terminal',whole_session=True)
-print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases,'pinned_pagination_cases_rejected':pagination_cases}))
+def descriptor_mutation(session,tool_index,kind):
+    message=request(session,'tools/list')
+    tool=next(row['message']['result']['tools'] for row in session['traffic'] if row['direction']=='received' and row['message']['id']==message['id'])[tool_index]
+    if kind=='missing-schema':tool.pop('inputSchema')
+    elif kind=='null-schema':tool['inputSchema']=None
+    elif kind=='empty-schema':tool['inputSchema']={}
+    elif kind=='wrong-type':tool['inputSchema']['type']='string'
+    elif kind=='missing-properties':tool['inputSchema'].pop('properties')
+    elif kind=='wrong-property-type':
+        next(iter(tool['inputSchema']['properties'].values()))['type']='integer'
+    elif kind=='missing-required':tool['inputSchema'].pop('required')
+    elif kind=='wrong-required':tool['inputSchema']['required']=['owned wrong argument']
+    elif kind=='wrong-description':tool['description']='owned wrong description'
+    elif kind=='extra-descriptor-field':tool['owned']=True
+
+schema_cases=0
+for tool_index in range(4):
+    for kind in ['missing-schema','null-schema','empty-schema','wrong-type','missing-properties','wrong-property-type','missing-required','wrong-required','wrong-description','extra-descriptor-field']:
+        schema_cases+=reject('descriptor-'+str(tool_index)+'-'+kind,lambda session:descriptor_mutation(session,tool_index,kind),'Pinned tool descriptor/schema mismatch',whole_session=True)
+print(json.dumps({'passed':True,'real_baseline_comparisons':48,'altered_handshake_cases_rejected':20,'invalid_result_flag_cases_rejected':32,'pinned_initialization_cases_rejected':pinned_cases,'pinned_pagination_cases_rejected':pagination_cases,'pinned_descriptor_cases_rejected':schema_cases}))

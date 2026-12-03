@@ -3,6 +3,7 @@ import base64,hashlib,json,sys
 from pathlib import Path
 CASES=['','H0 native','line1\nline2\r\tend','한글 😀 "quoted" \\ path','zero\0byte','H0'*2048]
 TOOLS=['h0_base64','h0_cabi_layout','h0_merkle_root','h0_sha256']
+TOOL_DESCRIPTORS=[{'name': 'h0_sha256', 'description': 'Compute native SHA-256 hex digest of UTF-8 text', 'inputSchema': {'type': 'object', 'properties': {'input': {'type': 'string'}}, 'required': ['input']}}, {'name': 'h0_base64', 'description': 'Encode UTF-8 text to Base64 natively', 'inputSchema': {'type': 'object', 'properties': {'input': {'type': 'string'}}, 'required': ['input']}}, {'name': 'h0_merkle_root', 'description': 'Compute content-addressed SHA-256 Merkle root and section count for H0 Tape source', 'inputSchema': {'type': 'object', 'properties': {'source': {'type': 'string'}}, 'required': ['source']}}, {'name': 'h0_cabi_layout', 'description': 'Compute cross-platform C ABI struct size and field offsets from byte widths (e.g. 1,4,8,8)', 'inputSchema': {'type': 'object', 'properties': {'fields': {'type': 'string'}}, 'required': ['fields']}}]
 CLIENT_INFO={'name':'ai-sdk-mcp-client','version':'1.0.0'}
 INITIALIZE_PARAMS={'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':CLIENT_INFO}
 DISCOVERY_PARAMS={'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{},'io.modelcontextprotocol/clientInfo':CLIENT_INFO}}
@@ -54,7 +55,7 @@ def verify(path):
         require(listing=={'method':'tools/list','jsonrpc':'2.0','id':listing['id']},'Pinned initial tool-list request mismatch')
         tool_list=replies[listing['id']]['result']
         require('nextCursor' not in tool_list,'Pinned tool-list response is not terminal')
-        require(sorted(t['name'] for t in tool_list['tools'])==TOOLS,'Wire discovery mismatch')
+        require(tool_list=={'tools':TOOL_DESCRIPTORS},'Pinned tool descriptor/schema mismatch')
         calls=[m for m in sent if m['method']=='tools/call']
         require(len(session['comparisons'])==12,'Incomplete reference inventory')
         for index,(value,name) in enumerate((v,n) for v in CASES for n in ['h0_base64','h0_sha256']):
