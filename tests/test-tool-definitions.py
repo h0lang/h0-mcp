@@ -75,12 +75,12 @@ def check_jsonrpc_envelopes(binary):
             if value is not missing:
                 obj["jsonrpc"] = value
             cases.append((obj, obj.get("id"), "error"))
-    for method in [None, 5, True, [], {}]:
+    for method in [missing, None, 5, True, [], {}]:
         for has_id in [False, True]:
             obj = {"jsonrpc": "2.0"}
             if has_id:
                 obj["id"] = 800 + len(cases)
-            if method is not None:
+            if method is not missing:
                 obj["method"] = method
             cases.append((obj, obj.get("id"), "error"))
     for obj in [None, 7, True, "ping"]:
@@ -108,7 +108,7 @@ def check_jsonrpc_envelopes(binary):
     payload = r'{"jsonr\u0070c":"2\u002e0","id":1900,"m\u0065thod":"ping"}' + "\n"
     result = subprocess.run([str(Path(binary).resolve())],input=payload.encode(),capture_output=True,timeout=10,check=True)
     assert not result.stderr and json.loads(result.stdout) == {"jsonrpc":"2.0","id":1900,"result":{}}, result.stdout
-    print("ALL 34 INVALID ENVELOPES, 5 VALID ENVELOPES AND 38 RECOVERY PINGS PASSED!")
+    print("ALL 36 INVALID ENVELOPES, 5 VALID ENVELOPES AND 40 RECOVERY PINGS PASSED!")
 
 
 def main(binary):
