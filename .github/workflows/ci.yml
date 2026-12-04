@@ -56,6 +56,8 @@ jobs:
           ls -lh h0-mcp
       - name: Run MCP JSON-RPC 2.0 protocol tests
         run: bash tests/test-protocol.sh ./h0-mcp
+      - name: Check current source tool definitions
+        run: python3 -B tests/test-tool-definitions.py ./h0-mcp
       - name: Test LangChain trace proxy failure handling
         run: python3 -B examples/langchain/test_trace_proxy.py
       - name: Run MCP benchmark
@@ -87,6 +89,11 @@ jobs:
         run: python -B tests/test-protocol.py ./h0-mcp.exe
       - name: Test LangChain trace proxy failure handling
         run: python -B examples/langchain/test_trace_proxy.py
+      - name: Check current source tool definitions
+        shell: pwsh
+        run: |
+          python -B tests/test-tool-definitions.py .\h0-mcp.exe
+          if ($LASTEXITCODE -ne 0) { throw "Source tool definitions failed" }
       - name: Verify Go SDK replay on Windows
         id: go_sdk_replay
         shell: pwsh

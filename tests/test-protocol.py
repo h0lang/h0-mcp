@@ -55,14 +55,6 @@ def main(binary):
     assert responses[6]["result"]["content"][0]["text"] == "size=24 offsets=[0,4,8,16]"
     assert responses[7]["error"]["code"] == -32601
     assert responses[8]["error"]["code"] == -32602
-    base64_tool = next(tool for tool in tools if tool["name"] == "h0_base64")
-    parameter = base64_tool["inputSchema"]["properties"]["input"]
-    assert parameter["type"] == "string" and parameter["description"]
-    assert "16384" in parameter["description"] and "UTF-8" in parameter["description"]
-    assert base64_tool["inputSchema"]["required"] == ["input"]
-    assert "+/" in base64_tool["description"] and "padding" in base64_tool["description"]
-    assert all(isinstance(value, str) for value in parameter["examples"])
-    assert "" in parameter["examples"]
     print("ALL 9 MCP JSON-RPC 2.0 PROTOCOL TESTS PASSED!")
 
     responses = session(binary, [
