@@ -37,7 +37,7 @@ jobs:
           Invoke-WinGet install --manifest package/winget --scope user --location $destination --disable-interactivity
           $binary = Get-ChildItem -LiteralPath $destination -Filter '*.exe' -Recurse -File
           if (@($binary).Count -ne 1) { throw 'Expected one installed executable' }
-          if ((Get-FileHash -LiteralPath $binary.FullName -Algorithm SHA256).Hash -ne '3719A0555229CD4FC8BD82253B4CFF4F4D2820A40E574468E8CBC983CC10EA49') {
+          if ((Get-FileHash -LiteralPath $binary.FullName -Algorithm SHA256).Hash -ne 'ACA6884751D6285A6E7F4C0C39B1790A9A730F378BCE088E6FC4D96EAF25996E') {
             throw 'Installed executable hash mismatch'
           }
           python -B tests/test-protocol.py $binary.FullName
