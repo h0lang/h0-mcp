@@ -62,7 +62,7 @@ jobs:
         assert set(s['source'])=={'project','commit'}
         assert s['source']['project']=='https://github.com/h0lang/h0-mcp'
         # This source revision already passed H0's native/container CI. Candidate input cannot select executable code.
-        assert s['source']['commit']=='9456424cea0d07ff0347fc81a7422a416b427dd5'
+        assert s['source']['commit']=='9f0b7f2e4313772d1161977c04ecb0c1cdff20f2'
         assert isinstance(s['meta'],dict) and isinstance(s['about'],dict)
         assert isinstance(p['readme'],str) and len(p['readme'])<20000
         assert isinstance(p['tools'],list) and len(p['tools'])==4
@@ -121,7 +121,7 @@ jobs:
         binary=(out/'h0-mcp.elf').read_bytes()
         assert binary[:6]==b'\x7fELF\x02\x01'
         assert struct.unpack_from('<H',binary,18)[0]==62, 'ELF must be x86-64'
-        assert hashlib.sha256(binary).hexdigest()=='cf426955040cdae522fb7d9625c13f1a2fbe612c320041e4d610cc28a7b2b8ba'
+        assert hashlib.sha256(binary).hexdigest()=='d4be64262405ee9d68ecabb6b7036fee6c3a66e73a399475253311d4bbe61738'
         cmd=['docker','run','--rm','-i','--platform=linux/amd64','--network=none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--memory=64m','--pids-limit=32',image]
         def run(messages):
             r=subprocess.run(cmd,input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,check=True)
@@ -133,7 +133,7 @@ jobs:
         r=run(messages);assert len(r)==9
         res={x['id']:x for x in r}
         assert res[1]['result']['serverInfo']['name']=='h0-mcp'
-        assert res[1]['result']['serverInfo']['version']=='0.1.4'
+        assert res[1]['result']['serverInfo']['version']=='0.1.5'
         assert res[1]['result']['protocolVersion']=='2024-11-05'
         assert res[2]['result']=={}
         tools=res[3]['result']['tools']; assert len(tools)==4
@@ -187,7 +187,7 @@ jobs:
         (out/'protocol-responses.json').write_text(json.dumps(r,indent=2))
         (out/'malformed-responses.json').write_text(json.dumps(b,indent=2))
         (out/'runtime-tools.json').write_text(json.dumps(tools,indent=2))
-        (out/'summary.json').write_text(json.dumps({'platform':'linux/amd64','elf_machine':62,'release_package_version':'0.1.4','reported_server_info':res[1]['result']['serverInfo'],'protocol_version':res[1]['result']['protocolVersion'],'protocol_responses':9,'malformed_frame_responses':3,'tool_calls':4,'additional_error_recovery_pairs':6,'catalog_listing_approved':False,'desktop_ui_tested':False},indent=2))
+        (out/'summary.json').write_text(json.dumps({'platform':'linux/amd64','elf_machine':62,'release_package_version':'0.1.5','reported_server_info':res[1]['result']['serverInfo'],'protocol_version':res[1]['result']['protocolVersion'],'protocol_responses':9,'malformed_frame_responses':3,'tool_calls':4,'additional_error_recovery_pairs':6,'catalog_listing_approved':False,'desktop_ui_tested':False},indent=2))
         print('Passed Linux amd64 ELF hash, real handshake, four tool calls, errors, malformed frames, and candidate schema checks.')
 
         PY
