@@ -111,6 +111,51 @@ def check_jsonrpc_envelopes(binary):
     print("ALL 36 INVALID ENVELOPES, 5 VALID ENVELOPES AND 40 RECOVERY PINGS PASSED!")
 
 
+
+def check_cabi_width_syntax(binary):
+    """Reject unsupported widths and malformed lists; compare valid layouts to ctypes."""
+    invalid = ["", "16", "32", "64", "128", "abc1", "1,,4", ",1", "1,",
+               "1 4", "1\n4", "1,0,4", "-1", "1.2", "3", "0", "1,16,8",
+               "1;4", "1\x004", "１,4", "1,４", "1,4x", " " * 256,
+               "1" + "😀" * 63 + "   ", "1,  ", "  ,1"]
+    valid = [[1], [2], [4], [8], [1,4,8,8], [8,1,2,4], [2,1,8,4,1]]
+    formatted = [(" 1 , 4,8 , 8 ", [1,4,8,8]), ("1\t,\n2,\r4", [1,2,4]),
+                 ("1" + " " * 255, [1]), (" " * 255 + "8", [8])]
+    messages, expected = [], []
+    c_types = {1:ctypes.c_uint8, 2:ctypes.c_uint16, 4:ctypes.c_uint32, 8:ctypes.c_uint64}
+    for value in invalid:
+        ident = 2200 + len(messages)
+        messages.append({"jsonrpc":"2.0", "id":ident, "method":"tools/call",
+                         "params":{"name":"h0_cabi_layout", "arguments":{"fields":value}}})
+        expected.append((ident, None))
+        messages.append({"jsonrpc":"2.0", "id":ident+1, "method":"ping"})
+        expected.append((ident+1, "ping"))
+    for field_text, widths in [( ",".join(map(str, w)), w) for w in valid] + formatted:
+        structure = type("WidthSyntaxReference", (ctypes.Structure,), {
+            "_fields_": [(f"f{i}",c_types[w]) for i,w in enumerate(widths)]})
+        offsets = [getattr(structure, f"f{i}").offset for i in range(len(widths))]
+        value = f"size={ctypes.sizeof(structure)} offsets=[" + ",".join(map(str,offsets)) + "]"
+        ident = 2200 + len(messages)
+        messages.append({"jsonrpc":"2.0", "id":ident, "method":"tools/call",
+                         "params":{"name":"h0_cabi_layout", "arguments":{"fields":field_text}}})
+        expected.append((ident, value))
+        messages.append({"jsonrpc":"2.0", "id":ident+1, "method":"ping"})
+        expected.append((ident+1, "ping"))
+    responses = utf8_session(binary, messages)
+    assert len(responses) == len(expected) == 74
+    for response,(ident,value) in zip(responses,expected):
+        assert response["id"] == ident, response
+        if value is None:
+            assert response.get("error") == {"code":-32602,"message":"Expected widths 1,2,4,8"}, response
+            assert "result" not in response, response
+        elif value == "ping":
+            assert response.get("result") == {} and "error" not in response, response
+        else:
+            assert response.get("result",{}).get("content") == [{"type":"text","text":value}], response
+            assert "error" not in response, response
+    print("ALL 26 INVALID WIDTH LISTS, 11 C ABI REFERENCES AND 37 RECOVERY PINGS PASSED!")
+
+
 def main(binary):
     responses = session(binary, [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -136,6 +181,7 @@ def main(binary):
     assert fields["type"] == "string" and "64" in fields["description"] and "256" in fields["description"]
     assert "UTF-8" in fields["description"] and fields["examples"] == ["1,4,8,8", "8"]
     check_cabi_field_limits(binary)
+    check_cabi_width_syntax(binary)
     check_jsonrpc_envelopes(binary)
 
     # Source-only: released historical binaries keep their existing error messages.
@@ -180,9 +226,9 @@ def main(binary):
         section = hashlib.sha256(b"H0SEC\0" + value.encode("utf-8")).digest()
         merkle = hashlib.sha256(b"H0ROOT\0" + section).hexdigest()
         calls.append(("h0_merkle_root", {"source": value}, f"root {merkle} sections=1"))
-    for value in ["1" + " " * 255, "1" + "😀" * 63 + "   "]:
+    for value in ["1" + " " * 255, " " * 255 + "8"]:
         assert len(value.encode("utf-8")) == 256
-        calls.append(("h0_cabi_layout", {"fields": value}, "size=1 offsets=[0]"))
+        calls.append(("h0_cabi_layout", {"fields": value}, "size=" + ("1" if value.startswith("1") else "8") + " offsets=[0]"))
     responses = utf8_session(binary, [
         {"jsonrpc": "2.0", "id": index, "method": "tools/call",
          "params": {"name": tool, "arguments": arguments}}
