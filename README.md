@@ -12,7 +12,7 @@ The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, B
 
 ## Download and discovery
 
-The current standalone release is **0.1.5**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry and MCPB bundle also provide 0.1.5. Recorded client replay references retain their explicitly pinned 0.1.1 baseline; the Glama line records its 0.1.1 inspection.
+The current standalone release is **0.1.5**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry and MCPB bundle also provide 0.1.5. Each recorded client replay states its own pinned server version; the Glama line records its 0.1.1 inspection.
 
 - [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.5): `io.github.h0lang/h0-mcp`, version `0.1.5`.
 - [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama built release 0.1.1 using the checksum-verified Linux x64 executable, initialized the server, and discovered all four tools.
@@ -52,7 +52,7 @@ Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontext
 
 ## Current standalone release
 
-Version 0.1.5 rejects unsupported C ABI widths and malformed field lists with -32602 instead of silently skipping bytes. Use comma-separated widths 1, 2, 4 or 8. Space, tab, line feed and carriage return may surround tokens; empty fields and other characters are invalid. The 64-field and 256 decoded-byte limits remain. JSON-RPC version/method validation from 0.1.4 is retained. Run these commands in a fresh directory; recorded client replays keep their separately pinned 0.1.1 binaries.
+Version 0.1.5 rejects unsupported C ABI widths and malformed field lists with -32602 instead of silently skipping bytes. Use comma-separated widths 1, 2, 4 or 8. Space, tab, line feed and carriage return may surround tokens; empty fields and other characters are invalid. The 64-field and 256 decoded-byte limits remain. JSON-RPC version/method validation from 0.1.4 is retained. Run these commands in a fresh directory. Each recorded client replay states its own pinned server version.
 
 Linux x64:
 
@@ -130,6 +130,7 @@ Choose a client example for its recorded environment. These are H0-owned tests, 
 | Microsoft Agent Framework | Windows x64 direct MCPStdioTool and registered FunctionTool calls, twelve reference checks, no model | [Agent Framework guide](examples/microsoft-agent-framework/README.md) |
 | MCP Inspector CLI | Windows x64 tool discovery and six Base64/SHA-256 reference checks, no model | [Inspector setup and empty-input example](examples/inspector/README.md) |
 | mcp-agent | Windows x64 gen_client and Agent.call_tool, twelve Base64/SHA-256 reference checks, no model | [Pinned setup and runnable replay](examples/mcp-agent/README.md) |
+| CrewAI | Windows x64 synchronous MCPServerAdapter calls, all four tools, sixteen reference checks and two native capacity rejections, no model | [CrewAI setup](#crewai) |
 
 The Grafana fixture uses agento11y 0.23.0 with generation transport disabled and an in-memory span exporter. Its ZIP includes the script, dependency pins and recorded results; SHA-256: `0ece0edd541042de35a3b86143d788c4c3a8749412620eb356ef4a2265486b10`. This tests explicit manual span recording around MCP calls, not automatic client instrumentation. Haystack setup and results are in the linked project discussion; the checks cover direct MCPToolset invocation, not an Agent or Pipeline run.
 
@@ -209,6 +210,14 @@ py -3.13 -m venv .adk-venv
 The expected final output is `Four tools discovered; 12 reference comparisons passed`. The pinned requirements record the tested Windows Python environment. A [replay ZIP with a launcher and the unchanged native server](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-adk-replay-windows-x64-2026-12-03-r2.zip) and its [SHA-256 checksum](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-adk-replay-r2-SHA256SUMS.txt) are also available. Its launcher was verified from a fresh virtual environment; Python client dependencies are downloaded during setup.
 
 This checks the ADK tool wrapper and native stdio boundary. It does not establish model-driven agent behavior, Linux ADK compatibility, production reliability or external adoption. The Merkle-root and C-ABI-layout tools were discovered but not invoked in this trial. The server implements MCP protocol 2024-11-05 and reports `serverInfo.version` 1.0.0; its release package tag is v0.1.1. See the [ADK discussion](https://github.com/google/adk-python/discussions/8487) for the original test and scope.
+
+### CrewAI
+
+The [CrewAI replay ZIP](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-crewai-1.15.49-windows-x64-replay-2026-12-05.zip) contains the executed scripts, dependency pins, complete call records and unchanged H0 MCP 0.1.5 Windows x64 executable. Download and extract it, then follow its included README to create a Python 3.12 environment and run the bounded replay. The archive is 31,264 bytes; SHA-256: `32a707e741c6edbd2ed7311518470d5d526f3dae1679090098a718eca7b66b73`.
+
+With CrewAI 1.15.49, crewai-tools 1.15.49, mcpadapt 0.1.20 and MCP SDK 1.30.0, the synchronous adapter passed sixteen reference comparisons across SHA-256, Base64, Merkle root and C ABI layout. Two oversized calls raised native JSON-RPC error `-32602`, and a normal call succeeded after each rejection; those two recovery calls are included in the sixteen comparisons. The owned native child exited after context closure.
+
+This is a project-run Windows adapter fixture with zero model requests and no `Crew.kickoff()` invocation. Python and CrewAI dependencies are separate from the 53,248-byte server. Linux and model-driven CrewAI behavior remain untested by this replay.
 
 ### LangChain
 
