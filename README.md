@@ -79,7 +79,7 @@ The server communicates through stdin and stdout. An interactive launch waits fo
 
 ### Recorded client replays
 
-Choose an existing SDK example for its recorded environment. These are H0-owned tests, not framework endorsements or evidence of outside adoption. Client runtimes and dependencies are separate from the native server. Follow each guide for pinned versions, setup and limitations.
+Choose a client example for its recorded environment. These are H0-owned tests, not framework endorsements or evidence of outside adoption. Client runtimes and dependencies are separate from the native server. Follow each guide for pinned versions, setup and limitations.
 
 | Client | Recorded scope | Guide |
 | --- | --- | --- |
@@ -95,6 +95,7 @@ Choose an existing SDK example for its recorded environment. These are H0-owned 
 | Haystack MCPToolset | Windows x64 direct tool calls, six Base64/SHA-256 reference checks, no Agent or Pipeline | [Pinned setup and runnable example](https://github.com/deepset-ai/haystack/discussions/14072) |
 | Grafana agento11y SDK | Windows x64 MCP calls wrapped manually in six local SDK spans; no model or Cloud ingest | [Recorded fixture ZIP](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-agento11y-native-span-fixture-windows-x64-2026-12-04.zip) |
 | Microsoft Agent Framework | Windows x64 direct MCPStdioTool and registered FunctionTool calls, twelve reference checks, no model | [Agent Framework guide](examples/microsoft-agent-framework/README.md) |
+| MCP Inspector CLI | Windows x64 tool discovery and six Base64/SHA-256 reference checks, no model | [Inspector setup and empty-input example](examples/inspector/README.md) |
 
 The Grafana fixture uses agento11y 0.23.0 with generation transport disabled and an in-memory span exporter. Its ZIP includes the script, dependency pins and recorded results; SHA-256: `0ece0edd541042de35a3b86143d788c4c3a8749412620eb356ef4a2265486b10`. This tests explicit manual span recording around MCP calls, not automatic client instrumentation. Haystack setup and results are in the linked project discussion; the checks cover direct MCPToolset invocation, not an Agent or Pipeline run.
 
