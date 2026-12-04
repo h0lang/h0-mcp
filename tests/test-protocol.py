@@ -1,4 +1,5 @@
 """Exercise the released stdio contract on Linux and Windows."""
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -66,6 +67,35 @@ def main(binary):
     assert responses[1]["error"]["code"] == -32600
     assert responses[2]["id"] == "ok" and responses[2]["result"] == {}
     print("ALL MCP FRAME & ID VALIDATION TESTS PASSED!")
+
+    # Padding, standard alphabet, exact newline bytes and decoded byte limits.
+    # The parameter limit counts UTF-8 bytes rather than Unicode characters.
+    values = ["", "f", "fo", "foo", "foob", "fooba", "foobar",
+              "line1\nline2\n", "한글😀\n", "😀", "𐿿", "A" * 16384, "😀" * 4096]
+    messages = [{"jsonrpc": "2.0", "id": index, "method": "tools/call",
+                 "params": {"name": "h0_base64", "arguments": {"input": value}}}
+                for index, value in enumerate(values, 100)]
+    responses = session(binary, messages)
+    assert len(responses) == len(values)
+    for index, (value, response) in enumerate(zip(values, responses), 100):
+        expected = base64.b64encode(value.encode("utf-8")).decode("ascii")
+        assert response["id"] == index and "error" not in response
+        result = response["result"]
+        assert result.get("isError") is not True
+        assert result["content"] == [{"type": "text", "text": expected}]
+    assert "+" in base64.b64encode("😀".encode()).decode()
+    assert "/" in base64.b64encode("𐿿".encode()).decode()
+    invalid = [{}, {"input": None}, {"input": 17},
+               {"input": "A" * 16385}, {"input": "😀" * 4097}]
+    responses = session(binary, [
+        {"jsonrpc": "2.0", "id": index, "method": "tools/call",
+         "params": {"name": "h0_base64", "arguments": arguments}}
+        for index, arguments in enumerate(invalid, 200)])
+    assert len(responses) == len(invalid)
+    for index, response in enumerate(responses, 200):
+        assert response["id"] == index and response["error"]["code"] == -32602
+    print("ALL 13 BASE64 REFERENCES AND 5 INPUT REJECTIONS PASSED!")
+
 
 
 if __name__ == "__main__":
