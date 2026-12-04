@@ -8,6 +8,10 @@ jobs:
   portable-install:
     runs-on: windows-2025
     timeout-minutes: 12
+    env:
+      TEMP: D:\a\_temp
+      TMP: D:\a\_temp
+      PYTHONDONTWRITEBYTECODE: 1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +37,7 @@ jobs:
           Invoke-WinGet install --manifest package/winget --scope user --location $destination --disable-interactivity
           $binary = Get-ChildItem -LiteralPath $destination -Filter '*.exe' -Recurse -File
           if (@($binary).Count -ne 1) { throw 'Expected one installed executable' }
-          if ((Get-FileHash -LiteralPath $binary.FullName -Algorithm SHA256).Hash -ne '444A2AAEC0D013DC9A0292710C1D04762B06CA7E2BA5AFF5B9414874170A2FE1') {
+          if ((Get-FileHash -LiteralPath $binary.FullName -Algorithm SHA256).Hash -ne '3719A0555229CD4FC8BD82253B4CFF4F4D2820A40E574468E8CBC983CC10EA49') {
             throw 'Installed executable hash mismatch'
           }
           python -B tests/test-protocol.py $binary.FullName
@@ -42,3 +46,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $alias)) { throw 'WinGet command alias is missing' }
           python -B tests/test-protocol.py $alias
           if ($LASTEXITCODE -ne 0) { throw 'WinGet alias protocol tests failed' }
+          python -B tests/test-tool-definitions.py $binary.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Current tool definition and envelope checks failed' }
+          python -B tests/test-tool-definitions.py $alias
+          if ($LASTEXITCODE -ne 0) { throw 'Current alias definition and envelope checks failed' }
