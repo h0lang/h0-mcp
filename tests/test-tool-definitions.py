@@ -62,6 +62,55 @@ def check_cabi_field_limits(binary):
     print("ALL 5 C ABI REFERENCES, 4 CAPACITY REJECTIONS AND 9 RECOVERY PINGS PASSED!")
 
 
+
+def check_jsonrpc_envelopes(binary):
+    """Reject invalid envelopes without executing methods; preserve notification silence."""
+    cases = []
+    missing = object()
+    for value in [missing, None, "1.0", "2.1", "", 2, True, False, [], {}]:
+        for has_id in [False, True]:
+            obj = {"method": "ping"}
+            if has_id:
+                obj["id"] = 800 + len(cases)
+            if value is not missing:
+                obj["jsonrpc"] = value
+            cases.append((obj, obj.get("id"), "error"))
+    for method in [missing, None, 5, True, [], {}]:
+        for has_id in [False, True]:
+            obj = {"jsonrpc": "2.0"}
+            if has_id:
+                obj["id"] = 800 + len(cases)
+            if method is not missing:
+                obj["method"] = method
+            cases.append((obj, obj.get("id"), "error"))
+    for obj in [None, 7, True, "ping"]:
+        cases.append((obj, None, "error"))
+    cases.append(({"jsonrpc":"2.0", "method":"notifications/initialized"}, None, "silent"))
+    cases.append(({"jsonrpc":"2.0", "method":"unknown-notification"}, None, "silent"))
+    cases.append(({"jsonrpc":"2.0", "id":"quoted\"id", "method":"ping"}, "quoted\"id", "ping"))
+    cases.append(({"jsonrpc":"2.0", "id":0, "method":"ping", "ignored":{"jsonrpc":"1.0","method":5}}, 0, "ping"))
+    messages, expected = [], []
+    for i, (obj, identifier, kind) in enumerate(cases):
+        messages.append(obj)
+        if kind != "silent":
+            expected.append((identifier, kind))
+        messages.append({"jsonrpc":"2.0", "id":1800+i, "method":"ping"})
+        expected.append((1800+i,"ping"))
+    responses = utf8_session(binary, messages)
+    assert len(responses) == len(expected), (len(responses),len(expected))
+    for response, (identifier, kind) in zip(responses, expected):
+        assert response["id"] == identifier, response
+        if kind == "error":
+            assert response.get("error") == {"code":-32600,"message":"Invalid Request"} and "result" not in response, response
+        else:
+            assert response.get("result") == {} and "error" not in response, response
+    # Escaped keys and version values are decoded before comparison.
+    payload = r'{"jsonr\u0070c":"2\u002e0","id":1900,"m\u0065thod":"ping"}' + "\n"
+    result = subprocess.run([str(Path(binary).resolve())],input=payload.encode(),capture_output=True,timeout=10,check=True)
+    assert not result.stderr and json.loads(result.stdout) == {"jsonrpc":"2.0","id":1900,"result":{}}, result.stdout
+    print("ALL 36 INVALID ENVELOPES, 5 VALID ENVELOPES AND 40 RECOVERY PINGS PASSED!")
+
+
 def main(binary):
     responses = session(binary, [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -87,6 +136,7 @@ def main(binary):
     assert fields["type"] == "string" and "64" in fields["description"] and "256" in fields["description"]
     assert "UTF-8" in fields["description"] and fields["examples"] == ["1,4,8,8", "8"]
     check_cabi_field_limits(binary)
+    check_jsonrpc_envelopes(binary)
 
     # Source-only: released historical binaries keep their existing error messages.
     # Interleave errors and ping in one process to check recovery and request IDs.
