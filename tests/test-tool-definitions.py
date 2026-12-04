@@ -117,7 +117,7 @@ def check_cabi_width_syntax(binary):
     invalid = ["", "16", "32", "64", "128", "abc1", "1,,4", ",1", "1,",
                "1 4", "1\n4", "1,0,4", "-1", "1.2", "3", "0", "1,16,8",
                "1;4", "1\x004", "１,4", "1,４", "1,4x", " " * 256,
-               "1" + "😀" * 63 + "   ", "1,  ", "  ,1"]
+               "1" + "😀" * 63 + "   ", "1,  ", "  ,1", "\v1", "1\f"]
     valid = [[1], [2], [4], [8], [1,4,8,8], [8,1,2,4], [2,1,8,4,1]]
     formatted = [(" 1 , 4,8 , 8 ", [1,4,8,8]), ("1\t,\n2,\r4", [1,2,4]),
                  ("1" + " " * 255, [1]), (" " * 255 + "8", [8])]
@@ -142,7 +142,7 @@ def check_cabi_width_syntax(binary):
         messages.append({"jsonrpc":"2.0", "id":ident+1, "method":"ping"})
         expected.append((ident+1, "ping"))
     responses = utf8_session(binary, messages)
-    assert len(responses) == len(expected) == 74
+    assert len(responses) == len(expected) == 78
     for response,(ident,value) in zip(responses,expected):
         assert response["id"] == ident, response
         if value is None:
@@ -153,7 +153,7 @@ def check_cabi_width_syntax(binary):
         else:
             assert response.get("result",{}).get("content") == [{"type":"text","text":value}], response
             assert "error" not in response, response
-    print("ALL 26 INVALID WIDTH LISTS, 11 C ABI REFERENCES AND 37 RECOVERY PINGS PASSED!")
+    print("ALL 28 INVALID WIDTH LISTS, 11 C ABI REFERENCES AND 39 RECOVERY PINGS PASSED!")
 
 
 def main(binary):
@@ -180,6 +180,7 @@ def main(binary):
     fields = cabi["inputSchema"]["properties"]["fields"]
     assert fields["type"] == "string" and "64" in fields["description"] and "256" in fields["description"]
     assert "UTF-8" in fields["description"] and fields["examples"] == ["1,4,8,8", "8"]
+    assert "Space, tab, line feed and carriage return" in fields["description"]
     check_cabi_field_limits(binary)
     check_cabi_width_syntax(binary)
     check_jsonrpc_envelopes(binary)
