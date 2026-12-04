@@ -3,7 +3,7 @@
   "name": "io.github.h0lang/h0-mcp",
   "title": "H0 Native Tools (x64)",
   "description": "Native local SHA-256, Base64, H0 Merkle root and C ABI layout tools for Windows and Linux x64.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "websiteUrl": "https://h0lang.com",
   "repository": {
     "url": "https://github.com/h0lang/h0-mcp",
@@ -12,8 +12,8 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/h0lang/h0-mcp/releases/download/v0.1.4/h0-mcp-x64.mcpb",
-      "fileSha256": "5610559b66245cfa5bdc73b63d028c7825e1e1b3be6cf4cdea4d73e5c78f5cc4",
+      "identifier": "https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-x64.mcpb",
+      "fileSha256": "61aeabd399a8bcbadf0441de707560d6b63982c3987a727a79ead1b01a5341c3",
       "transport": {
         "type": "stdio"
       }
