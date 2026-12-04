@@ -62,7 +62,7 @@ jobs:
         assert set(s['source'])=={'project','commit'}
         assert s['source']['project']=='https://github.com/h0lang/h0-mcp'
         # This source revision already passed H0's native/container CI. Candidate input cannot select executable code.
-        assert s['source']['commit']=='7912aebf127a3aeea7ada3a03eec8dc97c626169'
+        assert s['source']['commit']=='9456424cea0d07ff0347fc81a7422a416b427dd5'
         assert isinstance(s['meta'],dict) and isinstance(s['about'],dict)
         assert isinstance(p['readme'],str) and len(p['readme'])<20000
         assert isinstance(p['tools'],list) and len(p['tools'])==4
@@ -121,7 +121,7 @@ jobs:
         binary=(out/'h0-mcp.elf').read_bytes()
         assert binary[:6]==b'\x7fELF\x02\x01'
         assert struct.unpack_from('<H',binary,18)[0]==62, 'ELF must be x86-64'
-        assert hashlib.sha256(binary).hexdigest()=='69d1e325ceaa4b49588b798302ba50594794fee0301a4a6ab43ca2e341fb9421'
+        assert hashlib.sha256(binary).hexdigest()=='cf426955040cdae522fb7d9625c13f1a2fbe612c320041e4d610cc28a7b2b8ba'
         cmd=['docker','run','--rm','-i','--platform=linux/amd64','--network=none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--memory=64m','--pids-limit=32',image]
         def run(messages):
             r=subprocess.run(cmd,input=('\n'.join(json.dumps(m) for m in messages)+'\n').encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=30,check=True)
@@ -133,6 +133,7 @@ jobs:
         r=run(messages);assert len(r)==9
         res={x['id']:x for x in r}
         assert res[1]['result']['serverInfo']['name']=='h0-mcp'
+        assert res[1]['result']['serverInfo']['version']=='0.1.4'
         assert res[1]['result']['protocolVersion']=='2024-11-05'
         assert res[2]['result']=={}
         tools=res[3]['result']['tools']; assert len(tools)==4
@@ -146,8 +147,10 @@ jobs:
             assert set(schema['required'])==set(schema['properties'])
             arguments=[]
             for name, prop in sorted(schema['properties'].items()):
-                assert set(prop)=={'type'} and prop['type']=='string'
-                arguments.append({'name':name,'type':prop['type'],'desc':name})
+                assert {'type'}<=set(prop)<={'type','description','examples'} and prop['type']=='string'
+                assert 'description' not in prop or isinstance(prop['description'],str)
+                assert 'examples' not in prop or (isinstance(prop['examples'],list) and all(isinstance(v,str) for v in prop['examples']))
+                arguments.append({'name':name,'type':prop['type'],'desc':prop.get('description',name)})
             verified.append({'name':actual['name'],'description':actual['description'],'arguments':arguments})
         assert sorted(verified,key=lambda x:x['name'])==sorted(candidate['tools'],key=lambda x:x['name'])
         # Publish only metadata derived from the verified runtime, never unchecked candidate fields.
@@ -163,10 +166,28 @@ jobs:
         b=run(bad);assert len(b)==3
         assert b[0]['error']['code']==-32600 and b[1]['error']['code']==-32600
         assert b[2]['id']=='ok' and b[2]['result']=={}
+        error_recovery=[]
+        invalid=[{'jsonrpc':'1.0','id':10,'method':'ping'}, {'id':12,'method':'ping'},
+                 {'jsonrpc':'2.0','id':14,'method':None}, {'jsonrpc':'1.0','method':'ping'}]
+        for i,message in enumerate(invalid):
+            good_id='envelope-recovery-'+str(i)
+            pair=run([message,{'jsonrpc':'2.0','id':good_id,'method':'ping'}])
+            assert len(pair)==2 and pair[0]['error']['code']==-32600
+            assert pair[0]['id']==message.get('id')
+            assert pair[1]['id']==good_id and pair[1]['result']=={}
+            error_recovery.append({'request':message,'responses':pair})
+        for i,(name,args) in enumerate([('h0_base64',{'input':'x'*16385}),('h0_cabi_layout',{'fields':','.join(['1']*65)})]):
+            good_id='capacity-recovery-'+str(i)
+            message={'jsonrpc':'2.0','id':'capacity-'+str(i),'method':'tools/call','params':{'name':name,'arguments':args}}
+            pair=run([message,{'jsonrpc':'2.0','id':good_id,'method':'ping'}])
+            assert len(pair)==2 and pair[0]['id']==message['id'] and pair[0]['error']['code']==-32602
+            assert pair[1]['id']==good_id and pair[1]['result']=={}
+            error_recovery.append({'request':message,'responses':pair})
+        (out/'error-recovery-responses.json').write_text(json.dumps(error_recovery,indent=2))
         (out/'protocol-responses.json').write_text(json.dumps(r,indent=2))
         (out/'malformed-responses.json').write_text(json.dumps(b,indent=2))
         (out/'runtime-tools.json').write_text(json.dumps(tools,indent=2))
-        (out/'summary.json').write_text(json.dumps({'platform':'linux/amd64','elf_machine':62,'release_package_version':'0.1.1','reported_server_info':res[1]['result']['serverInfo'],'protocol_version':res[1]['result']['protocolVersion'],'protocol_responses':9,'malformed_frame_responses':3,'tool_calls':4,'catalog_listing_approved':False,'desktop_ui_tested':False},indent=2))
+        (out/'summary.json').write_text(json.dumps({'platform':'linux/amd64','elf_machine':62,'release_package_version':'0.1.4','reported_server_info':res[1]['result']['serverInfo'],'protocol_version':res[1]['result']['protocolVersion'],'protocol_responses':9,'malformed_frame_responses':3,'tool_calls':4,'additional_error_recovery_pairs':6,'catalog_listing_approved':False,'desktop_ui_tested':False},indent=2))
         print('Passed Linux amd64 ELF hash, real handshake, four tool calls, errors, malformed frames, and candidate schema checks.')
 
         PY
