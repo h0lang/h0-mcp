@@ -4,6 +4,7 @@ import sys
 import json
 import subprocess
 import hashlib
+import ctypes
 from pathlib import Path
 
 session = runpy.run_path(str(Path(__file__).with_name("test-protocol.py")))["session"]
@@ -18,6 +19,49 @@ def utf8_session(binary, messages):
     return [json.loads(line) for line in result.stdout.splitlines()]
 
 
+def check_cabi_field_limits(binary):
+    """Compare accepted layouts with the host C ABI and reject capacity overflow."""
+    messages = [{"jsonrpc": "2.0", "id": 700, "method": "initialize", "params": {
+        "protocolVersion": "2024-11-05", "capabilities": {},
+        "clientInfo": {"name": "cabi-capacity-test", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"}]
+    expected = [(700, None, "initialize")]
+    types = {1: ctypes.c_uint8, 2: ctypes.c_uint16, 4: ctypes.c_uint32, 8: ctypes.c_uint64}
+    positive = [[1], [1] * 64, [8] * 64, [1] * 63 + [8], [1, 2, 4, 8] * 16]
+    cases = []
+    for widths in positive:
+        structure = type("CabiReference", (ctypes.Structure,), {
+            "_fields_": [(f"field_{index}", types[width]) for index, width in enumerate(widths)]})
+        offsets = [getattr(structure, f"field_{index}").offset for index in range(len(widths))]
+        value = f"size={ctypes.sizeof(structure)} offsets=[" + ",".join(map(str, offsets)) + "]"
+        cases.append((widths, value, "result"))
+    for widths in [[1] * 65, [8] * 64 + [1], [1] * 128]:
+        cases.append((widths, "Too many fields (maximum 64)", "error"))
+    cases.append(([1] * 129, "Fields exceeds 256 UTF-8 bytes", "error"))
+    identifier = 701
+    for widths, value, kind in cases:
+        messages.append({"jsonrpc": "2.0", "id": identifier, "method": "tools/call",
+                         "params": {"name": "h0_cabi_layout", "arguments": {"fields": ",".join(map(str, widths))}}})
+        expected.append((identifier, value, kind))
+        messages.append({"jsonrpc": "2.0", "id": identifier + 1, "method": "ping"})
+        expected.append((identifier + 1, None, "ping"))
+        identifier += 2
+    responses = utf8_session(binary, messages)
+    assert len(responses) == len(expected) == 19
+    for response, (identifier, value, kind) in zip(responses, expected):
+        assert response["id"] == identifier, response
+        if kind == "initialize":
+            assert "serverInfo" in response["result"], response
+        elif kind == "ping":
+            assert response.get("result") == {} and "error" not in response, response
+        elif kind == "error":
+            assert response.get("error") == {"code": -32602, "message": value}, response
+        else:
+            assert "error" not in response, response
+            assert response["result"]["content"] == [{"type": "text", "text": value}], response
+    print("ALL 5 C ABI REFERENCES, 4 CAPACITY REJECTIONS AND 9 RECOVERY PINGS PASSED!")
+
+
 def main(binary):
     responses = session(binary, [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -27,7 +71,7 @@ def main(binary):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     ])
     assert len(responses) == 2 and responses[1]["id"] == 2
-    assert responses[0]["result"]["serverInfo"]["version"] == "0.1.2"
+    assert responses[0]["result"]["serverInfo"]["version"] == "0.1.3"
     tools = responses[1]["result"]["tools"]
     base64_tool = next(tool for tool in tools if tool["name"] == "h0_base64")
     parameter = base64_tool["inputSchema"]["properties"]["input"]
@@ -38,6 +82,11 @@ def main(binary):
     assert all(isinstance(value, str) for value in parameter["examples"])
     assert "" in parameter["examples"]
     print("CURRENT BASE64 TOOL DEFINITION CHECKS PASSED!")
+    cabi = next(tool for tool in tools if tool["name"] == "h0_cabi_layout")
+    fields = cabi["inputSchema"]["properties"]["fields"]
+    assert fields["type"] == "string" and "64" in fields["description"] and "256" in fields["description"]
+    assert "UTF-8" in fields["description"] and fields["examples"] == ["1,4,8,8", "8"]
+    check_cabi_field_limits(binary)
 
     # Source-only: released historical binaries keep their existing error messages.
     # Interleave errors and ping in one process to check recovery and request IDs.
