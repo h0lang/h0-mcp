@@ -12,12 +12,14 @@ The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, B
 
 ## Download and discovery
 
+The current standalone release is **0.1.2**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The Registry, MCPB and recorded replay references below document their explicitly pinned 0.1.1 baseline; the Glama line records its 0.1.1 inspection.
+
 - [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.1): `io.github.h0lang/h0-mcp`, version `0.1.1`.
 - [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama built release 0.1.1 using the checksum-verified Linux x64 executable, initialized the server, and discovered all four tools.
-- [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-x64): 47,647 bytes.
-- [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-windows-x64.exe): 49,152 bytes.
+- [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.2/h0-mcp-linux-x64): 48,063 bytes.
+- [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.2/h0-mcp-windows-x64.exe): 49,664 bytes.
 - [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-x64.mcpb): 29,547 bytes, containing both executables, a manifest, license and source-asset hashes.
-- [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/SHA256SUMS.txt).
+- [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.2/SHA256SUMS.txt).
 
 The bundle manifest passed the official schema. Nine Windows protocol responses, oversized-frame and invalid-ID handling, and the extracted Windows manifest command were tested. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
 
@@ -48,7 +50,38 @@ Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontext
 - `h0_merkle_root` — content-addressed SHA-256 Merkle root & section count of any H0 Tape source
 - `h0_cabi_layout` — cross-platform C ABI struct size & field offsets (e.g. `"1,4,8,8"` → `size=24 offsets=[0,4,8,16]`)
 
+## Current standalone release
+
+Version 0.1.2 includes detailed Base64 discovery guidance and reports the matching implementation version during initialization. It uses the same four tool names and calculations. Run these commands in a fresh directory for the current executable; the recorded replay recipes retain their 0.1.1 binaries separately.
+
+Linux x64:
+
+```sh
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.2/h0-mcp-linux-x64 &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.2/SHA256SUMS.txt &&
+sha256sum --ignore-missing -c SHA256SUMS.txt &&
+chmod +x h0-mcp-linux-x64
+```
+
+Windows x64, using PowerShell:
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    Invoke-WebRequest 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.2/h0-mcp-windows-x64.exe' -OutFile 'h0-mcp-windows-x64.exe'
+    $expectedSha256 = '6a2a73a0cff8e5a6cc620e44832483f78623ee2003bcb87422b71c7c8c6006e4'
+    if ((Get-FileHash -LiteralPath '.\h0-mcp-windows-x64.exe' -Algorithm SHA256).Hash -ne $expectedSha256) {
+        throw 'H0 MCP 0.1.2 checksum mismatch'
+    }
+    Write-Output 'H0 MCP 0.1.2 checksum verified'
+}
+```
+
+Use the verified executable's absolute path as your client's stdio command. Client configuration and runtimes remain separate from this native binary. The published benchmark table above retains its previously recorded values; it has not been refreshed for 0.1.2.
+
 ## Install a released executable
+
+The commands in this section retain v0.1.1 for the version-pinned client replay guides. For v0.1.2, use [current release installation](#current-standalone-release).
 
 Choose the commands for your operating system and run them in a directory where you want to keep the server. The released executables require x64 Windows or Linux; macOS and ARM are not supported by these downloads.
 
@@ -104,7 +137,7 @@ The OpenAI Agents final-format revision recorded two local-model attempts: one f
 
 ### Claude Code and GitHub Copilot CLI
 
-After [verifying the released executable](#install-a-released-executable), run the commands for your installed client from the directory containing the executable. Both examples register the server in your user configuration so it is available across projects.
+After [verifying the released executable](#current-standalone-release), run the commands for your installed client from the directory containing the executable. Both examples register the server in your user configuration so it is available across projects.
 
 Windows x64 (PowerShell)
 
@@ -221,7 +254,7 @@ Use the resulting executable path in your client's stdio configuration. A JSON e
 
 ## Optional Linux x64 container
 
-The [prebuilt image archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-amd64-image.tar.gz) is 19,185 bytes compressed. Docker itself is not included. This option requires Docker with Linux amd64 support.
+The v0.1.1 baseline [prebuilt image archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-amd64-image.tar.gz) is 19,185 bytes compressed. Docker itself is not included. This option requires Docker with Linux amd64 support.
 
 ```sh
 curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-mcp-linux-amd64-image.tar.gz &&
@@ -231,11 +264,11 @@ docker load --input h0-mcp-linux-amd64-image.tar.gz &&
 docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.1
 ```
 
-Alternatively, build the Dockerfile from this repository. It wraps the released v0.1.1 Linux x64 executable, pinned by SHA256, in a scratch image running as UID 65532:
+Alternatively, build the Dockerfile from this repository. It wraps the released v0.1.2 Linux x64 executable, pinned by SHA256, in a scratch image running as UID 65532:
 
 ```sh
-docker build --platform linux/amd64 -t h0-mcp:0.1.1 .
-docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.1
+docker build --platform linux/amd64 -t h0-mcp:0.1.2 .
+docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.2
 ```
 
 The process reads MCP JSON-RPC messages on stdin and writes responses to stdout. No port or host-directory mount is needed for these four local tools. The container CI runs the existing protocol and malformed-frame tests against this launch command. Container setup through a desktop MCP client has not yet been verified.
