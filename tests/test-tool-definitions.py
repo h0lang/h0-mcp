@@ -15,6 +15,7 @@ def main(binary):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     ])
     assert len(responses) == 2 and responses[1]["id"] == 2
+    assert responses[0]["result"]["serverInfo"]["version"] == "0.1.2"
     tools = responses[1]["result"]["tools"]
     base64_tool = next(tool for tool in tools if tool["name"] == "h0_base64")
     parameter = base64_tool["inputSchema"]["properties"]["input"]
