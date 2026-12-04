@@ -137,7 +137,7 @@ The OpenAI Agents final-format revision recorded two local-model attempts: one f
 
 ### Claude Code and GitHub Copilot CLI
 
-After [verifying the released executable](#install-a-released-executable), run the commands for your installed client from the directory containing the executable. Both examples register the server in your user configuration so it is available across projects.
+After [verifying the released executable](#current-standalone-release), run the commands for your installed client from the directory containing the executable. Both examples register the server in your user configuration so it is available across projects.
 
 Windows x64 (PowerShell)
 
