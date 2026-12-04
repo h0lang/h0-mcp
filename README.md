@@ -12,16 +12,16 @@ The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, B
 
 ## Download and discovery
 
-The current standalone release is **0.1.5**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry and MCPB bundle remain at 0.1.4. Recorded client replay references retain their explicitly pinned 0.1.1 baseline; the Glama line records its 0.1.1 inspection.
+The current standalone release is **0.1.5**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry and MCPB bundle also provide 0.1.5. Recorded client replay references retain their explicitly pinned 0.1.1 baseline; the Glama line records its 0.1.1 inspection.
 
-- [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.4): `io.github.h0lang/h0-mcp`, version `0.1.4`.
+- [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.5): `io.github.h0lang/h0-mcp`, version `0.1.5`.
 - [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama built release 0.1.1 using the checksum-verified Linux x64 executable, initialized the server, and discovered all four tools.
 - [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-linux-x64): 51,551 bytes.
 - [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-windows-x64.exe): 53,248 bytes.
-- [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.4/h0-mcp-x64.mcpb): 31,159 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `5610559b66245cfa5bdc73b63d028c7825e1e1b3be6cf4cdea4d73e5c78f5cc4`.
+- [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-x64.mcpb): 31,544 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `61aeabd399a8bcbadf0441de707560d6b63982c3987a727a79ead1b01a5341c3`.
 - [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/SHA256SUMS.txt).
 
-The 0.1.4 bundle manifest passed the official schema. Both extracted Windows and Linux executables passed protocol/frame and current definition tests, including 36 invalid JSON-RPC envelopes, five valid envelopes and 40 recovery pings per platform. The official Registry latest entry and public bundle hash were verified. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
+The 0.1.5 bundle manifest passed the official schema. Both extracted Windows and Linux executables passed protocol/frame and current definition tests, including 28 malformed C ABI width lists, 11 ctypes layout references and 39 recovery pings per platform. The official Registry latest entry and public bundle hash were verified. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
 
 The performance table below records its stated Debian benchmark workload. These measurements and executable file sizes do not establish lower total agent token cost or improved small-model accuracy.
 
