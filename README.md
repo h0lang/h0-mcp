@@ -273,12 +273,14 @@ docker load --input h0-mcp-linux-amd64-image.tar.gz &&
 docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.1
 ```
 
-Alternatively, build the Dockerfile from this repository. It wraps the released v0.1.5 Linux x64 executable, pinned by SHA256, in a scratch image running as UID 65532:
+Alternatively, build the verified v0.1.5 container from source revision `9f0b7f2e4313772d1161977c04ecb0c1cdff20f2`. It wraps the released Linux x64 executable, pinned by SHA256, in a scratch image running as UID 65532. The v0.1.5 Git tag predates this Dockerfile update; use the pinned source below:
 
 ```sh
-docker build --platform linux/amd64 -t h0-mcp:0.1.5 .
+docker build --platform linux/amd64 -t h0-mcp:0.1.5 https://github.com/h0lang/h0-mcp.git#9f0b7f2e4313772d1161977c04ecb0c1cdff20f2
 docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.5
 ```
+
+The [v0.1.5 Docker Catalog validation run](https://github.com/h0lang/h0-mcp/actions/runs/47406088859) built this pinned source, checked the 51,551-byte executable against its release hash, called all four tools and verified their metadata before generating a catalog. The [Docker Catalog submission](https://github.com/docker/mcp-registry/pull/8052) still awaits Docker team approval.
 
 The process reads MCP JSON-RPC messages on stdin and writes responses to stdout. No port or host-directory mount is needed for these four local tools. The container CI runs the existing protocol and malformed-frame tests against this launch command. Container setup through a desktop MCP client has not yet been verified.
 
