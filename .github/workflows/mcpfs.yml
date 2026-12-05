@@ -1,0 +1,74 @@
+name: Released H0 MCP through mcpfs FUSE
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mounted-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_HOME: ${{ runner.temp }}/h0-mcpfs-cargo
+      CARGO_TARGET_DIR: ${{ runner.temp }}/h0-mcpfs-target
+      RUSTUP_HOME: ${{ runner.temp }}/h0-mcpfs-rustup
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+    - name: Checkout reviewed H0 integration test
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        path: h0
+        persist-credentials: false
+    - name: Checkout pinned official mcpfs
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: openai/mcpfs
+        ref: 48b359f59fb58b7d679594d42dadaa205fd2e62c
+        path: mcpfs
+        persist-credentials: false
+    - name: Install official Linux build and FUSE prerequisites
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(uname -m)" = x86_64
+        test "$(git -C mcpfs rev-parse HEAD)" = 48b359f59fb58b7d679594d42dadaa205fd2e62c
+        mkdir -p evidence "$RUNNER_TEMP/h0-mcpfs-tmp"
+        printf 'TMPDIR=%s\n' "$RUNNER_TEMP/h0-mcpfs-tmp" >> "$GITHUB_ENV"
+        sudo apt-get update
+        sudo apt-get install -y fuse3 pkg-config libssl-dev
+        test -c /dev/fuse
+        test -r /dev/fuse
+        test -w /dev/fuse
+        command -v fusermount3
+        rustup toolchain install 1.100.1 --profile minimal --no-self-update
+        rustup run 1.100.1 rustc --version | tee evidence/rustc.txt
+        grep -E '^rustc 1\.100\.1 ' evidence/rustc.txt
+        rustup run 1.100.1 cargo --version | tee evidence/cargo.txt
+        cp mcpfs/Cargo.lock evidence/Cargo.lock
+    - name: Build the pinned official FUSE adapter
+      shell: bash
+      working-directory: mcpfs
+      run: |
+        set -euo pipefail
+        rustup run 1.100.1 cargo build --locked --release -p mcpfs-fusefs 2>&1 | tee ../evidence/build.log
+        sha256sum "$CARGO_TARGET_DIR/release/mcpfs-fusefs" | tee ../evidence/driver-SHA256.txt
+    - name: Verify published H0 native executable
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl --fail --location --proto '=https' --output "$RUNNER_TEMP/h0-mcp018" https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-linux-x64
+        printf '71e4899573a31ff1a8680c546a2ca6fec4e7ef853c2e1c13e286ffbc5de2ede9  %s\n' "$RUNNER_TEMP/h0-mcp018" | sha256sum --check
+        test "$(stat -c %s "$RUNNER_TEMP/h0-mcp018")" = 51729
+        chmod 755 "$RUNNER_TEMP/h0-mcp018"
+    - name: Discover and invoke real mounted H0 tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -B h0/integration/mcpfs/trial.py --driver "$CARGO_TARGET_DIR/release/mcpfs-fusefs" --native "$RUNNER_TEMP/h0-mcp018" --mount "$RUNNER_TEMP/h0-mcpfs-mount" --output "$GITHUB_WORKSPACE/evidence/trial"
+    - name: Preserve selected integration evidence
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: h0-mcp018-mcpfs-fuse-evidence
+        path: evidence/
+        if-no-files-found: warn
+        retention-days: 7
