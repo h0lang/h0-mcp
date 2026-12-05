@@ -28,6 +28,7 @@ def need(condition, message):
 def sha(raw): return hashlib.sha256(raw).hexdigest()
 
 def strict_json(raw):
+    if isinstance(raw, bytes): raw = raw.decode("utf-8", errors="strict")
     def unique(pairs):
         result = {}
         for key, value in pairs:
