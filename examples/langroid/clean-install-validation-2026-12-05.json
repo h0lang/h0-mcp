@@ -1,0 +1,36 @@
+{
+  "passed": true,
+  "verified_at": "2026-12-05T10:57:42.691481+00:00",
+  "full_public_manual_README_block_executed_verbatim": true,
+  "fresh_venv_and_dependency_install": true,
+  "public_ZIP_download_sha256": "b63d0dff5f531bd8df2c7992fec6162d717e93b07be1cd8803050024f7d2d5fd",
+  "installed_client_packages": 180,
+  "audited_package_files_byte_exact": 16035,
+  "counts": {
+    "calls": 14,
+    "independently_computed_texts": 12,
+    "typed_native_errors": 2,
+    "same_original_session_recoveries": 2
+  },
+  "full_tools_and_model_projections_verified": true,
+  "local_required_field_controls": 4,
+  "model_calls": 0,
+  "normal_close_observations_verified": true,
+  "direct_native_PID_or_OS_exit_observed": false,
+  "counterexamples_rejected": [
+    "wrong-text",
+    "wrong-error-code-type",
+    "different-session"
+  ],
+  "runtime_result_sha256": "74acce63c25cc8d5c8901da075b5f5c24579859f61a9ae65dfbdeb4662031bdf",
+  "process_receipt_sha256": "a1714d4c050ac6521c8a10a1f55395d998091953cb681c7e1822a1497e27c860",
+  "recipe_sha256": "a991a6c680cc90316d7292c45c5d8e964cdd000a7560fcf5e1f6cd9a07aa4ce4",
+  "environment_sha256": "43f4c8efd9a1ebaf9ae3060ac62595d85dd2c2e5aa0fa979e7903fff6acb4013",
+  "independently_verified_outside_adoption": false,
+  "limits": [
+    "Owner-run Windows amd64 component test only; no ChatAgent, full-agent, model, Linux/ARM or performance result.",
+    "Clean allowlisted parent setup is supplied by local harness; published README block is unchanged.",
+    "Native PID, OS exit, all-failure-path cleanup and outside adoption are not established.",
+    "Two preparation failures before recipe start are preserved; the product recipe itself ran once."
+  ]
+}
