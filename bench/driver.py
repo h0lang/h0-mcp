@@ -128,6 +128,25 @@ def validate_output(raw, expected):
         need(same_json_type_and_value(observed, wanted), "Response index " + str(index) + ": JSON type, content, ID or envelope differs")
     return {"responses": len(actual), "stdout_bytes": len(raw), "stdout_sha256": sha(raw)}
 
+def parse_measurement(raw):
+    lines = raw.splitlines()
+    need(len(lines) == 1 and lines[0].startswith(b"H0_WAIT4_SAMPLE\t"), "Measurement failed or target wrote stderr")
+    metrics = strict_json(lines[0].split(b"\t", 1)[1])
+    need(set(metrics) == {"wall_ns", "peak_rss_KiB", "exit_code"}, "Invalid measurement fields")
+    need(all(type(metrics[key]) is int for key in metrics), "Invalid measurement types")
+    need(metrics["exit_code"] == 0 and metrics["wall_ns"] > 0 and metrics["peak_rss_KiB"] >= 0, "Invalid wait4 sample")
+    # Preserve the raw kernel value. Zero is unavailable, not zero memory or a fallback.
+    metrics["peak_rss_available"] = metrics["peak_rss_KiB"] > 0
+    return metrics
+
+def summarize_rss(samples):
+    need(bool(samples), "Missing measured RSS samples")
+    values = [item["peak_rss_KiB"] for item in samples]
+    need(all(type(value) is int and value >= 0 for value in values), "Invalid raw RSS value")
+    positive = sum(value > 0 for value in values)
+    return {"median_peak_rss_KiB": statistics.median(values) if positive == len(values) else None,
+            "RSS_positive_samples": positive, "RSS_unavailable_samples": len(values) - positive}
+
 def generate_references(directory, contract):
     # Prepare before timing; comparators perform no contract-file I/O at startup.
     value = {key: contract[key] for key in ["initialize_result", "tools", "decoded_UTF8_caps"]}
@@ -190,12 +209,7 @@ def main():
             need(result.returncode == 0, context + "child exit=" + str(result.returncode) + "; stderr=" + safe_diagnostic(result.stderr))
             metrics = None
             if measure:
-                lines = result.stderr.splitlines()
-                need(len(lines) == 1 and lines[0].startswith(b"H0_WAIT4_SAMPLE\t"), "Measurement failed or target wrote stderr")
-                metrics = strict_json(lines[0].split(b"\t", 1)[1])
-                need(set(metrics) == {"wall_ns", "peak_rss_KiB", "exit_code"}, "Invalid measurement fields")
-                need(all(type(metrics[key]) is int for key in metrics), "Invalid measurement types")
-                need(metrics["exit_code"] == 0 and metrics["wall_ns"] > 0 and metrics["peak_rss_KiB"] > 0, "Invalid wait4 sample")
+                metrics = parse_measurement(result.stderr)
             else: need(not result.stderr, "Preflight target wrote stderr")
             # C clock and wait4 have completed. Parsing, hashes and validation are outside timing.
             try: validation = validate_output(sink.read_bytes(), expected)
@@ -231,7 +245,7 @@ def main():
                     if index: measured.append(metrics)
                 median_ns = statistics.median(item["wall_ns"] for item in measured)
                 summary = {"samples": runs, "median_wall_ns": median_ns, "median_wall_ms": median_ns / 1e6,
-                           "median_peak_rss_KiB": statistics.median(item["peak_rss_KiB"] for item in measured)}
+                           **summarize_rss(measured)}
                 if mode == "burst": summary["calls_per_second"] = 500e9 / median_ns
                 summaries.setdefault(mode, {})[label] = summary
         cpu = "unavailable"
@@ -243,7 +257,7 @@ def main():
         except (OSError, AttributeError): pass
         report = {"schema_version": 1, "passed": True, "mode": "linux-vfork-wait4-child-regular-file-stdout",
                   "scope": "Defined workloads and selected argument controls; not complete equivalent MCP implementations.",
-                  "units": {"wall": "nanoseconds", "display_wall": "milliseconds", "ru_maxrss": "KiB on Linux"},
+                  "units": {"wall": "nanoseconds", "display_wall": "milliseconds", "ru_maxrss": "KiB on Linux; raw kernel zero means unavailable"},
                   "native": {"bytes": len(native), "sha256": sha(native)},
                   "fixture": {"name": "src/h0-mcp.h0", "bytes": len(source_raw), "sha256": sha(source_raw)},
                   "workloads": {"cold": {"messages": 9, "responses": 8, "tool_calls": 4, "includes_spawn": True, "stdin_bytes": len(cases["cold"][0]), "stdin_sha256": sha(cases["cold"][0])},
@@ -258,9 +272,13 @@ def main():
                   "generated_reference_sha256": {name: data["sha256"] for name, data in generated.items()},
                   "measurement_binary": {"sha256": sha(measure.read_bytes()), "bytes": measure.stat().st_size},
                   "summary": summaries, "raw_samples": raw_samples,
+                  "RSS_samples": {"positive": sum(item["peak_rss_available"] for item in raw_samples),
+                                  "unavailable": sum(not item["peak_rss_available"] for item in raw_samples),
+                                  "includes_warmups": True},
                   "validation_outside_timing": True, "stdout_sink": "same regular file, truncated before every sample",
                   "contract_IO_in_timed_references": False,
-                  "limits": ["No separate sample watchdog; existing enclosing CI job bound remains. Cwait4 reaps its direct child.",
+                  "limits": ["Kernel RSS zero is preserved as unavailable. A target/workload RSS median is null if any measured sample is unavailable; warmups do not enter that median.",
+                             "No separate sample watchdog; existing enclosing CI job bound remains. Cwait4 reaps its direct child.",
                              "No hostnames, full local paths or credential/environment dump included.",
                              "No model, token-saving, complete MCP-conformance or general reliability claim."]}
         # This is the first performance output; any earlier failed sample raises before it.
