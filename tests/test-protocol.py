@@ -48,6 +48,64 @@ def check_token_rich_frames(binary):
     print("ALL 3 TOKEN-RICH VALID FRAMES AND 3 RECOVERY PINGS PASSED!")
 
 
+def check_argument_text_encodings(binary):
+    """Decoded UTF-8 tool inputs must not depend on their JSON spelling."""
+    if not __debug__:
+        raise RuntimeError("Argument-text regression requires assertions")
+    frames, expected = [], []
+    identifier = 6000
+    values = ["", "a\0b\n\t\r", "\x01\b\f\x1f", "\uD55c\uAE00\U0001f642",
+              'quote" backslash\\ literal\\n\\u0041']
+    for value in values:
+        encoded = value.encode("utf-8")
+        for ascii_only in (True, False):
+            for tool in ("h0_sha256", "h0_base64"):
+                message = {"jsonrpc": "2.0", "id": identifier, "method": "tools/call",
+                           "params": {"name": tool, "arguments": {"input": value}}}
+                frame = json.dumps(message, ensure_ascii=ascii_only,
+                                   separators=(",", ":")).encode("utf-8")
+                assert json.loads(frame) == message
+                frames.append(frame)
+                text = (hashlib.sha256(encoded).hexdigest() if tool == "h0_sha256"
+                        else base64.b64encode(encoded).decode("ascii"))
+                expected.append({"jsonrpc": "2.0", "id": identifier,
+                                 "result": {"content": [{"type": "text", "text": text}]}})
+                identifier += 1
+            frames.append(json.dumps({"jsonrpc": "2.0", "id": identifier,
+                                      "method": "ping"}).encode("utf-8"))
+            expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+            identifier += 1
+    # The input and arguments names have equivalent Unicode-escaped spellings.
+    for value in ("", "\0\n\uD55c\uAE00\U0001f642"):
+        encoded = value.encode("utf-8")
+        for tool in ("h0_sha256", "h0_base64"):
+            message = {"jsonrpc": "2.0", "id": identifier, "method": "tools/call",
+                       "params": {"name": tool, "arguments": {"input": value}}}
+            frame = json.dumps(message, ensure_ascii=True, separators=(",", ":"))
+            frame = frame.replace('"arguments":', '"argumen\\u0074s":')
+            frame = frame.replace('"input":', '"inpu\\u0074":').encode("utf-8")
+            assert json.loads(frame) == message
+            frames.append(frame)
+            text = (hashlib.sha256(encoded).hexdigest() if tool == "h0_sha256"
+                    else base64.b64encode(encoded).decode("ascii"))
+            expected.append({"jsonrpc": "2.0", "id": identifier,
+                             "result": {"content": [{"type": "text", "text": text}]}})
+            identifier += 1
+            frames.append(json.dumps({"jsonrpc": "2.0", "id": identifier,
+                                      "method": "ping"}).encode("utf-8"))
+            expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+            identifier += 1
+    assert len(expected) == 38 and len({value["id"] for value in expected}) == 38
+    assert all(len(frame) < 65536 for frame in frames)
+    result = subprocess.run([str(Path(binary).resolve())], input=b"\n".join(frames) + b"\n",
+                            capture_output=True, timeout=20, check=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert not result.stderr, result.stderr
+    responses = [json.loads(line) for line in result.stdout.splitlines()]
+    assert responses == expected, responses
+    print("ALL 24 ARGUMENT-TEXT REFERENCES AND 14 RECOVERY PINGS PASSED!")
+
+
 def main(binary):
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -130,6 +188,7 @@ def main(binary):
     for index, response in enumerate(responses, 200):
         assert response["id"] == index and response["error"]["code"] == -32602
     print("ALL 13 BASE64 REFERENCES AND 5 INPUT REJECTIONS PASSED!")
+    check_argument_text_encodings(binary)
     # Token-rich frame capacity is a new contract from 0.1.6 onward.
     # Historical released containers still run every common assertion above.
     if server_version >= (0, 1, 6):
