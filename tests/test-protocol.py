@@ -1,7 +1,8 @@
-"""Exercise the released stdio contract on Linux and Windows."""
+"""Exercise common stdio behavior and version-scoped contracts on both OSes."""
 import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,37 @@ def session(binary, messages):
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20, check=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def check_token_rich_frames(binary):
+    """Valid token-rich JSON through the inclusive frame limit must recover."""
+    frames, expected = [], []
+    for index, count in enumerate([1100, 21000, 32000]):
+        identifier = 4000 + index * 2
+        message = {"jsonrpc": "2.0", "id": identifier, "method": "ping",
+                   "ignored": [0] * count}
+        if count == 32000:
+            frame = json.dumps(message, separators=(",", ":")).encode("utf-8")
+            assert len(frame) < 65536, len(frame)
+            frame += b" " * (65536 - len(frame))
+            assert len(frame) == 65536
+        else:
+            frame = json.dumps(message, ensure_ascii=False).encode("utf-8")
+            assert len(frame) < 65536, len(frame)
+            if count == 21000:
+                assert len(frame) >= 60000, len(frame)
+        assert json.loads(frame) == message, "Serialized frame is not the intended valid JSON"
+        frames.extend([frame, json.dumps({"jsonrpc": "2.0", "id": identifier + 1,
+                                         "method": "ping"}).encode("utf-8")])
+        expected.extend([identifier, identifier + 1])
+    result = subprocess.run([str(Path(binary).resolve())], input=b"\n".join(frames) + b"\n",
+                            capture_output=True, timeout=20, check=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert not result.stderr, result.stderr
+    responses = [json.loads(line) for line in result.stdout.splitlines()]
+    assert responses == [{"jsonrpc": "2.0", "id": identifier, "result": {}}
+                         for identifier in expected], responses
+    print("ALL 3 TOKEN-RICH VALID FRAMES AND 3 RECOVERY PINGS PASSED!")
 
 
 def main(binary):
@@ -44,6 +76,9 @@ def main(binary):
     assert [response["id"] for response in responses] == list(range(1, 10))
     assert all(response["jsonrpc"] == "2.0" for response in responses)
     assert responses[0]["result"]["serverInfo"]["name"] == "h0-mcp"
+    version = responses[0]["result"]["serverInfo"]["version"]
+    assert isinstance(version, str) and re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version), version
+    server_version = tuple(map(int, version.split(".")))
     assert responses[1]["result"] == {}
     tools = responses[2]["result"]["tools"]
     assert len(tools) == len(calls)
@@ -95,6 +130,13 @@ def main(binary):
     for index, response in enumerate(responses, 200):
         assert response["id"] == index and response["error"]["code"] == -32602
     print("ALL 13 BASE64 REFERENCES AND 5 INPUT REJECTIONS PASSED!")
+    # Token-rich frame capacity is a new contract from 0.1.6 onward.
+    # Historical released containers still run every common assertion above.
+    if server_version >= (0, 1, 6):
+        check_token_rich_frames(binary)
+    else:
+        print("HISTORICAL BASELINE ONLY: token-rich frame contract requires server >= 0.1.6")
+
 
 
 

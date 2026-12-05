@@ -156,37 +156,6 @@ def check_cabi_width_syntax(binary):
     print("ALL 28 INVALID WIDTH LISTS, 11 C ABI REFERENCES AND 39 RECOVERY PINGS PASSED!")
 
 
-def check_token_rich_frames(binary):
-    """Valid token-rich JSON through the inclusive frame limit must recover."""
-    frames, expected = [], []
-    for index, count in enumerate([1100, 21000, 32000]):
-        identifier = 4000 + index * 2
-        message = {"jsonrpc": "2.0", "id": identifier, "method": "ping",
-                   "ignored": [0] * count}
-        if count == 32000:
-            frame = json.dumps(message, separators=(",", ":")).encode("utf-8")
-            assert len(frame) < 65536, len(frame)
-            frame += b" " * (65536 - len(frame))
-            assert len(frame) == 65536
-        else:
-            frame = json.dumps(message, ensure_ascii=False).encode("utf-8")
-            assert len(frame) < 65536, len(frame)
-            if count == 21000:
-                assert len(frame) >= 60000, len(frame)
-        assert json.loads(frame) == message, "Serialized frame is not the intended valid JSON"
-        frames.extend([frame, json.dumps({"jsonrpc": "2.0", "id": identifier + 1,
-                                         "method": "ping"}).encode("utf-8")])
-        expected.extend([identifier, identifier + 1])
-    result = subprocess.run([str(Path(binary).resolve())], input=b"\n".join(frames) + b"\n",
-                            capture_output=True, timeout=20, check=True,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    assert not result.stderr, result.stderr
-    responses = [json.loads(line) for line in result.stdout.splitlines()]
-    assert responses == [{"jsonrpc": "2.0", "id": identifier, "result": {}}
-                         for identifier in expected], responses
-    print("ALL 3 TOKEN-RICH VALID FRAMES AND 3 RECOVERY PINGS PASSED!")
-
-
 def main(binary):
     responses = session(binary, [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -196,7 +165,7 @@ def main(binary):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     ])
     assert len(responses) == 2 and responses[1]["id"] == 2
-    assert responses[0]["result"]["serverInfo"]["version"] == "0.1.5"
+    assert responses[0]["result"]["serverInfo"]["version"] == "0.1.6"
     tools = responses[1]["result"]["tools"]
     base64_tool = next(tool for tool in tools if tool["name"] == "h0_base64")
     parameter = base64_tool["inputSchema"]["properties"]["input"]
@@ -215,7 +184,6 @@ def main(binary):
     check_cabi_field_limits(binary)
     check_cabi_width_syntax(binary)
     check_jsonrpc_envelopes(binary)
-    check_token_rich_frames(binary)
 
     # Source-only: released historical binaries keep their existing error messages.
     # Interleave errors and ping in one process to check recovery and request IDs.
