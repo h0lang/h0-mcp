@@ -261,3 +261,77 @@ jobs:
             release/h0-mcp-linux-x64
             release/h0-mcp-windows-x64.exe
             release/SHA256SUMS.txt
+
+# Additional Linux job only; insert under the existing ci.yml jobs mapping.
+  toolhive-integration:
+    needs: [review_scope]
+    if: needs.review_scope.result == 'success' && needs.review_scope.outputs.allowed == 'true'
+    name: ToolHive managed-container integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare isolated ToolHive evidence directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_root="${RUNNER_TEMP}/h0-toolhive-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir "$task_root"
+          mkdir "$task_root/tmp"
+          printf 'TOOLHIVE_JOB_ROOT=%s\n' "$task_root" >> "$GITHUB_ENV"
+          git rev-parse HEAD > "$task_root/source-checkout.txt"
+          python3 --version > "$task_root/python-version.txt" 2>&1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Record Go toolchain identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version > "$TOOLHIVE_JOB_ROOT/go-version.txt"
+      - name: Verify original ToolHive container bridge and client
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          export TEMP="$TOOLHIVE_JOB_ROOT/tmp"
+          export TMP="$TOOLHIVE_JOB_ROOT/tmp"
+          export TMPDIR="$TOOLHIVE_JOB_ROOT/tmp"
+          set +e
+          python3 -B examples/toolhive/run-toolhive.py --output "$TOOLHIVE_JOB_ROOT/integration" > "$TOOLHIVE_JOB_ROOT/orchestrator.stdout" 2> "$TOOLHIVE_JOB_ROOT/orchestrator.stderr"
+          status=$?
+          set -e
+          cat "$TOOLHIVE_JOB_ROOT/orchestrator.stdout"
+          cat "$TOOLHIVE_JOB_ROOT/orchestrator.stderr" >&2
+          exit "$status"
+      - name: Preserve ToolHive integration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h0-mcp-toolhive-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/source-checkout.txt
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/*-version.txt
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/orchestrator.stdout
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/orchestrator.stderr
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/result.json
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/commands/*.json
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/commands/*.stdout.log
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/commands/*.stderr.log
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/downloads/*.json
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/source/extraction.json
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/source/module-identity*.json
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/build/*.json
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/build/*.log
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/runtime/client/*
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/runtime/*.json
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/runtime/*.jsonl
+            ${{ runner.temp }}/h0-toolhive-${{ github.run_id }}-${{ github.run_attempt }}/integration/runtime/*.log
