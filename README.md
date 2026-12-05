@@ -156,7 +156,7 @@ Choose a client example for its recorded environment. These are H0-owned tests, 
 | Haystack MCPToolset | Windows x64 direct tool calls, six Base64/SHA-256 reference checks, no Agent or Pipeline | [Pinned setup and runnable example](https://github.com/deepset-ai/haystack/discussions/14072) |
 | Grafana agento11y SDK | Windows x64 MCP calls wrapped manually in six local SDK spans; no model or Cloud ingest | [Recorded fixture ZIP](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/h0-agento11y-native-span-fixture-windows-x64-2026-12-04.zip) |
 | Microsoft Agent Framework | Windows x64 direct MCPStdioTool and registered FunctionTool calls, twelve reference checks, no model | [Agent Framework guide](examples/microsoft-agent-framework/README.md) |
-| MCP Inspector CLI | Windows x64 tool discovery and six Base64/SHA-256 reference checks, no model | [Inspector setup and empty-input example](examples/inspector/README.md) |
+| MCP Inspector CLI | Windows x64 Inspector 2.18.0 with H0 MCP 0.1.8: ten selected protocol/tool checks, no model | [Checksum-verified first use and recorded scope](examples/inspector/README.md) |
 | mcp-agent | Windows x64 gen_client and Agent.call_tool, twelve Base64/SHA-256 reference checks, no model | [Pinned setup and runnable replay](examples/mcp-agent/README.md) |
 | CrewAI | Windows x64 synchronous MCPServerAdapter calls, all four tools, sixteen reference checks and two native capacity rejections, no model | [CrewAI setup](#crewai) |
 | Langroid | Windows x64 generated ToolMessage calls, four tools, fourteen reference/error calls and same-session recovery, no model | [Langroid replay guide](examples/langroid/README.md) |
