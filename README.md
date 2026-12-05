@@ -28,9 +28,9 @@ The performance table below records its stated Debian benchmark workload. These 
 
 ---
 
-## Measured Benchmarks (Identical 4-Tool MCP Server ; Debian Linux x86-64)
+## Historical Debian measurements
 
-Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontextprotocol/sdk`, no `fastmcp`, no `node_modules` or `pip` overhead). Wall time (median of 15 runs for cold session, 9 for burst) and true peak memory (`ru_maxrss`) are measured directly via a tiny C `vfork`+`wait4` harness so no parent runtime memory inflates child RSS.
+The table below preserves previously published Debian results and their original labels. It is not a current 0.1.6 measurement or a verified equivalent-work comparison. The previously checked-in benchmark substituted constant Merkle-root and C-ABI results in its Python and Node comparators, returned name-only tool metadata, and discarded responses without checking them. Those comparators do not establish equivalent four-tool behavior. The original table reports medians of 15 cold-session runs and 9 burst runs; the later CI script used 11 and 5. Their environments and sampling plans must not be combined. Do not use these historical ratios to claim general speed, token-cost or model-accuracy improvements.
 
 | Metric | **h0-mcp** (Pure H0) | Python 3.9 *(stdlib only)* | Node.js v22 *(stdlib only)* |
 | --- | ---: | ---: | ---: |
@@ -40,7 +40,18 @@ Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontext
 | **Standalone binary / runtime** | **45.7 KB static ELF** | ~50+ MB Python + venv | ~100+ MB Node runtime |
 | **External dependencies** | **0** | Python interpreter | Node.js runtime |
 
-> Reproduce with one command: `bash bench/run.sh ./h0-mcp`
+> These historical figures have not been reproduced by the current benchmark. Benchmark scripts and correctness checks are under `bench/`.
+
+### Current response-validated benchmark
+
+On Linux x86-64, run `bash bench/run.sh ./h0-mcp` with Python 3.10 or newer, Node.js 18 or newer and gcc installed. The script builds only its small C measurement helper; supply the native server executable separately. It emits `H0_MCP_BENCHMARK_JSON` followed by a JSON report only after every selected correctness check and measured response passes validation.
+
+The cold session has nine JSON messages and eight responses: initialization, an initialized notification, ping, complete tool metadata, all four tool computations and an unknown-method error. Merkle input is the repository's actual `src/h0-mcp.h0`. The other workload is 500 SHA-256 calls without a handshake, including process startup. Each workload uses a fresh process per sample, one discarded warmup, then 11 cold or 5 burst samples. Both references use standard-library computations and embedded metadata; they are benchmark microservers for these defined workloads, rather than complete MCP implementations.
+
+All targets use the same regular-file stdout sink. Response parsing and validation occur after the C timer stops and `wait4` reaps the measured child. The report includes individual samples, child peak RSS in Linux KiB, environment versions and input, source and executable hashes. A fresh process does not imply a cold operating-system cache, and these results do not reproduce or replace the historical table above.
+
+For correctness checks without timing or C compilation, use `python -I -B bench/driver.py /path/to/native-server --verify-only`; this requires Node.js too. Its separate `H0_MCP_BENCHMARK_CORRECTNESS_JSON` output is not a performance result.
+
 
 ---
 
