@@ -20,13 +20,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Build the checksum-pinned release container
-        run: docker build --platform linux/amd64 --tag h0-mcp:0.1.1 .
+        run: docker build --platform linux/amd64 --tag h0-mcp:0.1.6 .
       - name: Run the existing protocol and malformed-frame tests inside Docker
         shell: bash
         run: |
           set -euo pipefail
           wrapper="$RUNNER_TEMP/h0-mcp-container"
-          printf '#!/bin/sh\nexec docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.1\n' > "$wrapper"
+          printf '#!/bin/sh\nexec docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.6\n' > "$wrapper"
           chmod +x "$wrapper"
           bash tests/test-protocol.sh "$wrapper"
       - name: Export a downloadable image and checksums
@@ -34,19 +34,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir dist
-          docker save h0-mcp:0.1.1 | gzip -n > dist/h0-mcp-linux-amd64-image.tar.gz
+          docker save h0-mcp:0.1.6 | gzip -n > dist/h0-mcp-linux-amd64-image.tar.gz
           (cd dist && sha256sum h0-mcp-linux-amd64-image.tar.gz > h0-mcp-image-SHA256SUMS.txt)
           python3 - <<'PY'
           import hashlib, json, tarfile
           with tarfile.open('dist/h0-mcp-linux-amd64-image.tar.gz', 'r:gz') as archive:
               manifests = json.load(archive.extractfile('manifest.json'))
-              selected, = [item for item in manifests if 'h0-mcp:0.1.1' in item['RepoTags']]
+              selected, = [item for item in manifests if 'h0-mcp:0.1.6' in item['RepoTags']]
               raw = archive.extractfile(selected['Config']).read()
               config = json.loads(raw)
               assert config['architecture'] == 'amd64' and config['os'] == 'linux'
               assert config['config']['User'] == '65532:65532'
               assert config['config']['Entrypoint'] == ['/h0-mcp']
               assert config['config']['Labels']['io.modelcontextprotocol.server.name'] == 'io.github.h0lang/h0-mcp'
+              assert config['config']['Labels']['org.opencontainers.image.version'] == '0.1.6'
               print('Archive configuration verified; image sha256:' + hashlib.sha256(raw).hexdigest())
           PY
       - uses: actions/upload-artifact@v4
@@ -70,4 +71,4 @@ jobs:
       - name: Upload the image archive without replacing existing assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.1.1 dist/h0-mcp-linux-amd64-image.tar.gz dist/h0-mcp-image-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
+        run: gh release upload v0.1.6 dist/h0-mcp-linux-amd64-image.tar.gz dist/h0-mcp-image-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
