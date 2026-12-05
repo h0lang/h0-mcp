@@ -30,7 +30,7 @@ jobs:
           chmod +x "$wrapper"
           bash tests/test-protocol.sh "$wrapper"
           python3 tests/test-request-ids.py "$wrapper"
-          python3 tests/test-tool-definitions.py "$wrapper"
+          python3 tests/test-tool-definitions.py "$wrapper" --expected-version 0.1.7
       - name: Export a downloadable image and checksums
         shell: bash
         run: |
