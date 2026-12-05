@@ -292,7 +292,7 @@ Build the native executable, then run the shared protocol suite from the reposit
 python -B tests/test-protocol.py /absolute/path/to/h0-mcp
 ```
 
-On Windows, pass the path to `h0-mcp.exe`. Python 3 is a contributor test dependency; the released server executable does not require it. The suite covers all four tools, notification silence, unknown methods, invalid IDs, oversized frames and recovery.
+On Windows, pass the path to `h0-mcp.exe`. Python 3 is a contributor test dependency; the released server executable does not require it. The suite covers all four tools, notification silence, unknown methods, invalid IDs, oversized frames and recovery. The source server uses a fixed 1 MiB JSON token scratch buffer for its inclusive 64 KiB request-frame limit; this is scratch storage, not a total process-memory bound. Valid token-rich requests, including an exactly 65,536-byte frame, are checked with same-session recovery pings.
 
 See [AI review and automatic integration](.github/AI_REVIEW.md) for the native checks, independent merge-snapshot validation and local-worker setup. Include a concrete reproduction and the relevant protocol test result with a contribution.
 
