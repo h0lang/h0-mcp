@@ -32,11 +32,11 @@ CLI_SIZE = 45473993
 CLI_SHA = "f81e0a301647eeb5037320d164434181e631a9c93402cd0b7e20d60d1d2147f9"
 CLI_BINARY_SIZE = 143192224
 CLI_BINARY_SHA = "050adc3602e8a3a3a43efaf2b99976eca6bd782c4cbfdc787d376abddd31616d"
-IMAGE_URL = "https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-linux-amd64-image.tar.gz"
-IMAGE_SIZE = 19928
-IMAGE_SHA = "378b4804f489b7947b70a3d6e06a1972c788fb52f9bcacb12bb259ede4ad620c"
-IMAGE_TAG = "h0-mcp:0.1.6"
-NATIVE_SHA = "3e52fae6a8dfedd40a147a51f1a05da75b9b73ee547df1e7d9f677f14c9beff4"
+IMAGE_URL = "https://github.com/h0lang/h0-mcp/releases/download/v0.1.7/h0-mcp-linux-amd64-image.tar.gz"
+IMAGE_SIZE = 20118
+IMAGE_SHA = "02cd21a68e94d8303bedb30d4a8288a40dbc65533cdc44e825a2792c60fb2567"
+IMAGE_TAG = "h0-mcp:0.1.7"
+NATIVE_SHA = "ce61ac1092f8552d347e12be064d1793ab902bdd3b9129eb7b5e907ac07c5af9"
 CLIENT_SHA = "7f5b1464e72c7a371f63682fab940bf4e4be80ff53726841dc53586e91970b46"
 CASES_SHA = "505ea1cba2bf82b958c27970d00d2d5798dac4b5c09f9c67136531213492b4b3"
 H0_SOURCE_SHA = "a5685d87def816b23a41f4204697c8f863ebfd6adc3d6feebc3f626f907e397e"
@@ -248,6 +248,8 @@ def image_identity(archive):
     config = json.loads(config_bytes)
     require(config["architecture"] == "amd64" and config["os"] == "linux", "Wrong native image platform")
     require(config["config"]["Entrypoint"] == ["/h0-mcp"], "Unexpected image entrypoint")
+    require(config["config"].get("Labels", {}).get("org.opencontainers.image.version") == "0.1.7",
+            "Wrong native image version label")
     diff_ids, found = [], []
     for layer_name in entry["Layers"]:
         packed = files[str(safe_name(layer_name))]
@@ -261,7 +263,7 @@ def image_identity(archive):
                     reader = tar.extractfile(member)
                     require(reader is not None, "Native entry missing")
                     data = reader.read()
-                    require(len(data) == 51551 and digest(data) == NATIVE_SHA, "Native executable SHA mismatch")
+                    require(len(data) == 51305 and digest(data) == NATIVE_SHA, "Native executable SHA mismatch")
                     found.append({"path": key, "bytes": len(data), "sha256": digest(data)})
     require(diff_ids == config["rootfs"]["diff_ids"] and len(found) == 1, "Image layer identity differs")
     def descriptor_blob(descriptor, media_type):
@@ -524,6 +526,109 @@ def inspect_container(commands, docker, root, identifier, label, missing_ok=Fals
     return values[0]
 
 
+def stderr_checkpoint(root, label):
+    """Observe an immutable prefix of the original foreground stderr, without signals."""
+    unix_before, mono_before = time.time_ns(), time.monotonic_ns()
+    raw = (root / "runtime" / "thv.stderr.log").read_bytes()
+    unix_after, mono_after = time.time_ns(), time.monotonic_ns()
+    prefix = root / "runtime" / (label + ".stderr-prefix.log")
+    with prefix.open("xb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    record = {"bytes": len(raw), "prefix_sha256": digest(raw),
+              "prefix_file": str(prefix.relative_to(root)),
+              "unix_ns_before": unix_before, "unix_ns_after": unix_after,
+              "monotonic_ns_before": mono_before, "monotonic_ns_after": mono_after,
+              "observed_at": now()}
+    save(root / "runtime" / (label + ".json"), record)
+    return record
+
+
+def classify_stop_evidence(raw, before, after_spawn, events, identifier, name):
+    """Pure byte/event classifier. No process APIs or product imports."""
+    problems, logs, event_rows = [], [], []
+    require(type(raw) is bytes and type(before) is dict and type(after_spawn) is dict,
+            "Missing controlled stop checkpoints")
+    p, q = before["bytes"], after_spawn["bytes"]
+    require(type(p) is int and type(q) is int and 0 <= p <= q <= len(raw),
+            "Stderr size regressed across controlled stop")
+    require(digest(raw[:p]) == before["prefix_sha256"] and
+            digest(raw[:q]) == after_spawn["prefix_sha256"], "Stderr prefix changed")
+    low, high = before["unix_ns_before"], after_spawn["unix_ns_after"]
+    require(type(low) is int and type(high) is int and 0 < low <= high,
+            "Invalid stop observation clock interval")
+    require(before["monotonic_ns_after"] <= after_spawn["monotonic_ns_before"],
+            "Stop checkpoint monotonic order differs")
+    markers = ("retry attempt", "docker socket unavailable, will retry",
+               "error checking if container is running",
+               "restart attempt", "attempting to re-attach", "successfully re-attached",
+               "failed to re-attach", "re-attachment cancelled",
+               "transport is no longer running, attempting automatic restart")
+    offset = 0
+    for line in raw.splitlines(keepends=True):
+        start, end = offset, offset + len(line)
+        offset = end
+        text = line.decode("utf-8", errors="strict")
+        matches = [m for m in markers if m in text.lower()]
+        if not matches:
+            continue
+        phase = "before_stop" if end <= p else "after_spawn" if start >= q else "transition_unknown"
+        kind = "retry_or_reattach_observed"
+        try:
+            row = json.loads(text)
+        except (ValueError, TypeError):
+            row = None
+        if (phase == "after_spawn" and line.endswith(b"\n") and type(row) is dict):
+            message, error = row.get("msg"), row.get("error")
+            if (matches == ["re-attachment cancelled"] and message == "re-attachment cancelled or timed out" and type(error) is str
+                    and "context canceled" in error.lower()
+                    and "deadline" not in error.lower() and "timed out" not in error.lower()):
+                kind = "stop_associated_context_cancellation"
+            elif (matches == ["transport is no longer running, attempting automatic restart"]
+                  and message == "transport is no longer running, attempting automatic restart"):
+                kind = "post_stop_monitor_notice_not_restart_proof"
+        if kind == "retry_or_reattach_observed":
+            problems.append("Retry/reattachment marker before stop, ambiguous, or actual activity: " + str(start))
+        logs.append({"start_byte": start, "end_byte": end, "phase": phase,
+                     "classification": kind, "matching_markers": matches, "raw_JSON": row,
+                     "line_sha256": digest(line)})
+    actions = {}
+    require(type(events) is list, "Docker events must be a list")
+    for event in events:
+        require(type(event) is dict and event["Actor"]["ID"] == identifier and
+                event["Actor"]["Attributes"].get("toolhive-basename") == name,
+                "Unexpected container in exact-owned events")
+        ns = event.get("timeNano")
+        require(type(ns) is int and ns > 0, "Docker event lacks integer timeNano")
+        action = event.get("Action", event.get("status"))
+        require(type(action) is str, "Docker event action missing")
+        actions[action] = actions.get(action, 0) + 1
+        phase = "before_stop" if ns < low else "after_spawn" if ns > high else "transition_unknown"
+        event_rows.append({"action": action, "timeNano": ns, "phase": phase, "container_id": identifier})
+        if action in ("create", "start", "restart", "attach") and phase != "before_stop":
+            problems.append("Container activation/attachment in stop or ambiguous interval: " + action)
+    if not all(actions.get(key, 0) == 1 for key in ("create", "start", "die", "destroy")):
+        problems.append("Single-container lifecycle events not established")
+    if actions.get("restart", 0) != 0 or actions.get("attach", 0) > 1:
+        problems.append("Container restart or extra attachment observed")
+    return {"observations_verified": not problems, "problems": problems,
+            "stderr_bytes": len(raw), "stderr_sha256": digest(raw),
+            "before_stop_bytes": p, "after_spawn_bytes": q,
+            "log_marker_records": logs, "event_records": event_rows,
+            "event_action_counts": actions,
+            "stop_associated_cancellation_count": sum(x["classification"] ==
+                "stop_associated_context_cancellation" for x in logs),
+            "post_stop_monitor_notice_count": sum(x["classification"] ==
+                "post_stop_monitor_notice_not_restart_proof" for x in logs),
+            "no_container_restart_observed": actions.get("restart", 0) == 0,
+            "reattachment_absence_absolutely_proven": False,
+            "original_internal_policy_modified": False,
+            "limit": "Post-spawn cancellation/monitor text is not completed restart proof. "
+                     "Original DEBUG-only success messages may not be visible. Identity/events/ordinary "
+                     "cleanup and all fourteen operations remain separate required gates."}
+
+
 def execute(output):
     require(__debug__, "Normal Python is required")
     require(sys.platform == "linux" and platform.machine().lower() in {"x86_64", "amd64"}, "Linux AMD64 CI only")
@@ -551,6 +656,7 @@ def execute(output):
     commands, foreground, identifier, docker, env = None, None, None, None, None
     thv, name, image, event_start, client_record = None, "h0-thv-" + run_id + "-a" + run_attempt, None, None, None
     operation_ok, cleanup_ok = False, False
+    native_before = None
     try:
         here = Path(__file__).resolve().parent
         inputs = {"client-main.go": CLIENT_SHA, "validate-client.py": VALIDATOR_SHA,
@@ -694,9 +800,36 @@ def execute(output):
                 cleanup_errors.append(detail)
                 result["errors"].append(detail)
 
+            stop_before, stop_after_spawn = None, None
             try:
+                require(identifier is not None, "No owned native identity before stop")
+                current = inspect_container(commands, docker, root, identifier, "before-stop-inspect")
+                native_pre_stop = native_observation(current)
+                lifecycle["native_before_stop"] = native_pre_stop
+                save(root / "runtime" / "native-before-stop.json", native_pre_stop)
+                require(native_before is not None and native_pre_stop == native_before,
+                        "Native identity changed or unavailable before controlled stop")
+                require(foreground["process"].poll() is None, "Foreground exited before controlled stop")
+                stop_before = stderr_checkpoint(root, "before-stop")
+                lifecycle["before_stop_checkpoint"] = stop_before
+            except Exception as error:
+                cleanup_error("before_stop_observation", error)
+            try:
+                save(root / "runtime" / "controlled-stop-intent.json", {
+                    "requested_at": now(), "unix_ns": time.time_ns(),
+                    "monotonic_ns": time.monotonic_ns(), "owned_container_id": identifier,
+                    "foreground_pid": foreground["process"].pid,
+                    "foreground_returncode_at_observation": foreground["process"].poll(),
+                    "before_stop_checkpoint": stop_before, "normal_named_stop_only": True})
                 lifecycle["normal_stop_calls"] += 1
-                stopped = commands.run("thv-stop", [thv, "stop", name], root, timeout=330, checked=False)
+                stop_entry = commands.start("thv-stop", [thv, "stop", name], root)
+                # Bytes written while Popen returned remain an explicit transition interval.
+                try:
+                    stop_after_spawn = stderr_checkpoint(root, "after-stop-spawn")
+                    lifecycle["after_stop_spawn_checkpoint"] = stop_after_spawn
+                except Exception as error:
+                    cleanup_error("after_stop_spawn_observation", error)
+                stopped = commands.finish(stop_entry, 330)
                 lifecycle["stop_returncode"] = stopped["returncode"]
                 require(stopped["returncode"] == 0, "Original named stop failed")
             except Exception as error:
@@ -761,13 +894,11 @@ def execute(output):
                 lifecycle["event_action_counts"] = actions
                 require(all(actions.get(key, 0) == 1 for key in ("create", "start", "die", "destroy")) and
                         actions.get("restart", 0) == 0, "Single-container lifecycle events not established")
-                stderr_text = (root / "runtime" / "thv.stderr.log").read_text(encoding="utf-8", errors="replace")
-                retry_markers = [text for text in ("restart attempt", "attempting to re-attach", "successfully re-attached",
-                                "failed to re-attach", "re-attachment cancelled") if text in stderr_text]
-                require(not retry_markers, "Original internal restart/reattachment was observed")
-                lifecycle.update(no_container_restart_observed=True, no_matching_reattach_log_markers=True,
-                                 reattachment_absence_absolutely_proven=False,
-                                 restart_or_reattach_markers=retry_markers, original_internal_policy_modified=False)
+                phase = classify_stop_evidence((root / "runtime" / "thv.stderr.log").read_bytes(),
+                                               stop_before, stop_after_spawn, events, identifier, name)
+                save(root / "runtime" / "stop-phase-observation.json", phase)
+                lifecycle["stop_phase_observation"] = phase
+                require(phase["observations_verified"], "Original retry/identity/event phase criterion failed")
             except Exception as error:
                 cleanup_error("raw_events_and_log_observation", error)
             lifecycle["cleanup_unknown"] = bool(cleanup_errors)
@@ -795,7 +926,7 @@ def execute(output):
                       cleanup_verified=cleanup_ok, benchmark_claim=False,
                       limits=["Original client API results and source-defined schema projection, not raw wire metadata/IDs.",
                               "Client Close does not establish container termination; separate exactID events/inspect are required.",
-                              "Original supervisor has internal retry policy; claim only no container restart observed and no matching reattach log markers.",
+                              "Original supervisor retry policy is unchanged. Phase-aware raw log/event observations do not prove absence of all DEBUG-only reattachments.",
                               "No full dependency behavior audit, all failure-path cleanup, OS descendant reap or graceful-exit guarantee."])
         save(root / "result.json", result)
     return 0 if result["passed"] else 1
