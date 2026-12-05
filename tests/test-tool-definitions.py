@@ -156,6 +156,26 @@ def check_cabi_width_syntax(binary):
     print("ALL 28 INVALID WIDTH LISTS, 11 C ABI REFERENCES AND 39 RECOVERY PINGS PASSED!")
 
 
+def check_token_rich_frames(binary):
+    """Valid token-rich JSON below the frame limit must dispatch and recover."""
+    messages, expected = [], []
+    for index, count in enumerate([1100, 21000]):
+        identifier = 4000 + index * 2
+        message = {"jsonrpc": "2.0", "id": identifier, "method": "ping",
+                   "ignored": [0] * count}
+        frame_bytes = len(json.dumps(message, ensure_ascii=False).encode("utf-8"))
+        assert frame_bytes < 65536, frame_bytes
+        if count == 21000:
+            assert frame_bytes >= 60000, frame_bytes
+        messages.extend([message, {"jsonrpc": "2.0", "id": identifier + 1,
+                                   "method": "ping"}])
+        expected.extend([identifier, identifier + 1])
+    responses = utf8_session(binary, messages)
+    assert responses == [{"jsonrpc": "2.0", "id": identifier, "result": {}}
+                         for identifier in expected], responses
+    print("ALL 2 TOKEN-RICH VALID FRAMES AND 2 RECOVERY PINGS PASSED!")
+
+
 def main(binary):
     responses = session(binary, [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -184,6 +204,7 @@ def main(binary):
     check_cabi_field_limits(binary)
     check_cabi_width_syntax(binary)
     check_jsonrpc_envelopes(binary)
+    check_token_rich_frames(binary)
 
     # Source-only: released historical binaries keep their existing error messages.
     # Interleave errors and ping in one process to check recovery and request IDs.
