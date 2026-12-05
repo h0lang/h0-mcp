@@ -106,6 +106,60 @@ def check_argument_text_encodings(binary):
     print("ALL 24 ARGUMENT-TEXT REFERENCES AND 14 RECOVERY PINGS PASSED!")
 
 
+def check_wire_unicode(binary):
+    """Reject malformed Unicode on the wire and preserve valid scalar boundaries."""
+    frames, expected = [], []
+    malformed = [
+        b"\xc0\xaf", b"\xe0\x80\xaf", b"\xf0\x80\x80\xaf",  # overlong
+        b"\xed\xa0\x80", b"\xf4\x90\x80\x80",  # surrogate / above U+10FFFF
+        b"\xff", b"\x80", b"\xe2\x82", b"\xe2\x28\xa1",
+        b"\\ud800", b"\\udc00", b"\\ud800\\u0061",  # unpaired escapes
+    ]
+    for value in malformed:
+        for field in ("input", "id", "pad"):
+            if field == "input":
+                frame = (b'{"jsonrpc":"2.0","id":1,"method":"tools/call",'
+                         b'"params":{"name":"h0_base64","arguments":{"input":"'
+                         + value + b'"}}}')
+            elif field == "id":
+                frame = b'{"jsonrpc":"2.0","id":"' + value + b'","method":"ping"}'
+            else:
+                frame = b'{"jsonrpc":"2.0","id":1,"method":"ping","pad":"' + value + b'"}'
+            frames.append(frame)
+            expected.append({"jsonrpc": "2.0", "id": None,
+                             "error": {"code": -32700, "message": "Parse error"}})
+            identifier = 9000 + len(expected)
+            frames.append(json.dumps({"jsonrpc": "2.0", "id": identifier,
+                                      "method": "ping"}).encode("utf-8"))
+            expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+    assert len(expected) == 72
+    # Boundaries on both sides of UTF-8 width changes and the surrogate gap.
+    # Expected tool outputs come from Python's independent UTF-8/SHA/Base64 libraries.
+    for scalar in (0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff):
+        value = chr(scalar)
+        encoded = value.encode("utf-8")
+        for ascii_only in (False, True):
+            for tool in ("h0_sha256", "h0_base64"):
+                identifier = 9000 + len(expected)
+                message = {"jsonrpc": "2.0", "id": identifier, "method": "tools/call",
+                           "params": {"name": tool, "arguments": {"input": value}}}
+                frame = json.dumps(message, ensure_ascii=ascii_only).encode("utf-8")
+                assert json.loads(frame) == message
+                frames.append(frame)
+                output = (hashlib.sha256(encoded).hexdigest() if tool == "h0_sha256"
+                          else base64.b64encode(encoded).decode("ascii"))
+                expected.append({"jsonrpc": "2.0", "id": identifier,
+                                 "result": {"content": [{"type": "text", "text": output}]}})
+    result = subprocess.run([str(Path(binary).resolve())], input=b"\n".join(frames) + b"\n",
+                            capture_output=True, timeout=20, check=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert not result.stderr, result.stderr
+    responses = [json.loads(line) for line in result.stdout.splitlines()]
+    assert len(frames) == len(expected) == 112
+    assert responses == expected, responses
+    print("ALL 36 INVALID-UNICODE FRAMES, 36 RECOVERY PINGS AND 40 UTF-8 REFERENCES PASSED!")
+
+
 def check_parameter_structures(binary):
     """Non-object MCP params are invalid requests; each rejection must recover."""
     messages, expected = [], []
@@ -226,6 +280,7 @@ def main(binary):
         assert response["id"] == index and response["error"]["code"] == -32602
     print("ALL 13 BASE64 REFERENCES AND 5 INPUT REJECTIONS PASSED!")
     check_argument_text_encodings(binary)
+    check_wire_unicode(binary)
     if server_version >= (0, 1, 8):
         check_parameter_structures(binary)
     else:
