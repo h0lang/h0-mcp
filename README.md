@@ -12,16 +12,17 @@ The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, B
 
 ## Download and discovery
 
-The current standalone release is **0.1.5**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry and MCPB bundle also provide 0.1.5. Each recorded client replay states its own pinned server version; the Glama line records its 0.1.1 inspection.
+The current standalone release is **0.1.6**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry and MCPB bundle also provide 0.1.6. Each recorded client replay states its own pinned server version; the Glama line records its 0.1.1 inspection.
 
-- [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.5): `io.github.h0lang/h0-mcp`, version `0.1.5`.
+- [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.6): `io.github.h0lang/h0-mcp`, version `0.1.6`.
 - [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama built release 0.1.1 using the checksum-verified Linux x64 executable, initialized the server, and discovered all four tools.
-- [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-linux-x64): 51,551 bytes.
-- [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-windows-x64.exe): 53,248 bytes.
-- [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-x64.mcpb): 31,544 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `61aeabd399a8bcbadf0441de707560d6b63982c3987a727a79ead1b01a5341c3`.
-- [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/SHA256SUMS.txt).
+- [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-linux-x64): 51,551 bytes.
+- [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-windows-x64.exe): 53,248 bytes.
+- [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-x64.mcpb): 31,909 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `56b48b931fe4816bbc305b9cdb288450a1f4e994fb76e94372df86618a344203`.
+- [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/SHA256SUMS.txt).
+- [Linux amd64 image archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-linux-amd64-image.tar.gz): 19,928 bytes compressed; [image checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-image-SHA256SUMS.txt). Docker and a Linux amd64-capable host are separate dependencies.
 
-The 0.1.5 bundle manifest passed the official schema. Both extracted Windows and Linux executables passed protocol/frame and current definition tests, including 28 malformed C ABI width lists, 11 ctypes layout references and 39 recovery pings per platform. The official Registry latest entry and public bundle hash were verified. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
+The 0.1.6 bundle manifest passed the official schema, and both extracted executable byte sequences match the verified native release assets. Native release CI passed protocol/frame and current definition tests on Windows and Linux, including three token-rich valid JSON frames and three recovery pings. The official Registry latest entry and public bundle hash were verified. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
 
 The performance table below records its stated Debian benchmark workload. These measurements and executable file sizes do not establish lower total agent token cost or improved small-model accuracy.
 
@@ -52,13 +53,13 @@ Even compared against **zero-SDK** Node.js and Python servers (no `@modelcontext
 
 ## Current standalone release
 
-Version 0.1.5 rejects unsupported C ABI widths and malformed field lists with -32602 instead of silently skipping bytes. Use comma-separated widths 1, 2, 4 or 8. Space, tab, line feed and carriage return may surround tokens; empty fields and other characters are invalid. The 64-field and 256 decoded-byte limits remain. JSON-RPC version/method validation from 0.1.4 is retained. Run these commands in a fresh directory. Each recorded client replay states its own pinned server version.
+Version 0.1.6 fixes valid token-rich JSON requests being rejected within the 64 KiB frame limit by using fixed 1 MiB JSON token scratch storage. This is a scratch-storage bound, not a total process-memory bound. The release tests include an exact 65,536-byte valid JSON frame before LF, followed by a recovery ping. C ABI width-list validation from 0.1.5 is retained: unsupported widths and malformed field lists return -32602 instead of silently skipping bytes. Use comma-separated widths 1, 2, 4 or 8. Space, tab, line feed and carriage return may surround tokens; empty fields and other characters are invalid. The 64-field and 256 decoded-byte limits remain. JSON-RPC version/method validation from 0.1.4 is retained. Run these commands in a fresh directory. Each recorded client replay states its own pinned server version.
 
 Linux x64:
 
 ```sh
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-linux-x64 &&
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/SHA256SUMS.txt &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-linux-x64 &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/SHA256SUMS.txt &&
 sha256sum --ignore-missing -c SHA256SUMS.txt &&
 chmod +x h0-mcp-linux-x64
 ```
@@ -68,20 +69,34 @@ Windows x64, using PowerShell 7:
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    Invoke-WebRequest 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.5/h0-mcp-windows-x64.exe' -OutFile 'h0-mcp-windows-x64.exe'
-    $expectedSha256 = 'aca6884751d6285a6e7f4c0c39b1790a9a730f378bce088e6fc4d96eaf25996e'
+    Invoke-WebRequest 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-windows-x64.exe' -OutFile 'h0-mcp-windows-x64.exe'
+    $expectedSha256 = '585a698f68b514ef48f593a48406628b33d12ee1d77c076b8edf88e42cde4a28'
     if ((Get-FileHash -LiteralPath '.\h0-mcp-windows-x64.exe' -Algorithm SHA256).Hash -ne $expectedSha256) {
-        throw 'H0 MCP 0.1.5 checksum mismatch'
+        throw 'H0 MCP 0.1.6 checksum mismatch'
     }
-    Write-Output 'H0 MCP 0.1.5 checksum verified'
+    Write-Output 'H0 MCP 0.1.6 checksum verified'
 }
 ```
 
-Use the verified executable's absolute path as your client's stdio command. Client configuration and runtimes remain separate from this native binary. The published benchmark table above retains its previously recorded values; it has not been refreshed for 0.1.5.
+Use the verified executable's absolute path as your client's stdio command. Client configuration and runtimes remain separate from this native binary. The published benchmark table above retains its previously recorded values; it has not been refreshed for 0.1.6.
+
+### Current Linux amd64 image archive
+
+The downloadable 0.1.6 Docker-save archive is 19,928 bytes, SHA-256 `378b4804f489b7947b70a3d6e06a1972c788fb52f9bcacb12bb259ede4ad620c`. Docker and a host with Linux amd64 support are required separately. Run in a fresh directory; the checksum check must succeed before loading or starting the image:
+
+```sh
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-linux-amd64-image.tar.gz &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-image-SHA256SUMS.txt &&
+sha256sum -c h0-mcp-image-SHA256SUMS.txt &&
+docker load --input h0-mcp-linux-amd64-image.tar.gz &&
+docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.6
+```
+
+The [publication CI run](https://github.com/h0lang/h0-mcp/actions/runs/47483640121) checked out [source 146f87b](https://github.com/h0lang/h0-mcp/tree/146f87b44592838dfe41456561411d02dce51f2e), ran the container protocol tests including three token-rich valid frames and three recovery pings, and verified the exported image configuration. The public archive bytes match the tested CI artifact. The process reads JSON-RPC on stdin and requires no published port or host-directory mount.
 
 ## Install a released executable
 
-The commands in this section retain v0.1.1 for the version-pinned client replay guides. For v0.1.5, use [current release installation](#current-standalone-release).
+The commands in this section retain v0.1.1 for the version-pinned client replay guides. For v0.1.6, use [current release installation](#current-standalone-release).
 
 Choose the commands for your operating system and run them in a directory where you want to keep the server. The released executables require x64 Windows or Linux; macOS and ARM are not supported by these downloads.
 
