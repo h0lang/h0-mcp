@@ -157,6 +157,7 @@ Choose a client example for its recorded environment. These are H0-owned tests, 
 | MCP Inspector CLI | Windows x64 tool discovery and six Base64/SHA-256 reference checks, no model | [Inspector setup and empty-input example](examples/inspector/README.md) |
 | mcp-agent | Windows x64 gen_client and Agent.call_tool, twelve Base64/SHA-256 reference checks, no model | [Pinned setup and runnable replay](examples/mcp-agent/README.md) |
 | CrewAI | Windows x64 synchronous MCPServerAdapter calls, all four tools, sixteen reference checks and two native capacity rejections, no model | [CrewAI setup](#crewai) |
+| Langroid | Windows x64 generated ToolMessage calls, four tools, fourteen reference/error calls and same-session recovery, no model | [Langroid replay guide](examples/langroid/README.md) |
 
 The Grafana fixture uses agento11y 0.23.0 with generation transport disabled and an in-memory span exporter. Its ZIP includes the script, dependency pins and recorded results; SHA-256: `0ece0edd541042de35a3b86143d788c4c3a8749412620eb356ef4a2265486b10`. This tests explicit manual span recording around MCP calls, not automatic client instrumentation. Haystack setup and results are in the linked project discussion; the checks cover direct MCPToolset invocation, not an Agent or Pipeline run.
 
