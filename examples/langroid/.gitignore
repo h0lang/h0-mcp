@@ -1,0 +1,8 @@
+.venv/
+replay-work*/
+vendor-wheels/
+downloads/
+h0-langroid-replay/
+__pycache__/
+*.exe
+*.zip

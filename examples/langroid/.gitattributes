@@ -1,0 +1,4 @@
+trial.py -text
+requirements.lock -text
+fixtures/expected.json -text
+fixtures/h0-mcp.h0 -text
