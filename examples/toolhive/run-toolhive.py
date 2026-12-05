@@ -264,8 +264,79 @@ def image_identity(archive):
                     require(len(data) == 51551 and digest(data) == NATIVE_SHA, "Native executable SHA mismatch")
                     found.append({"path": key, "bytes": len(data), "sha256": digest(data)})
     require(diff_ids == config["rootfs"]["diff_ids"] and len(found) == 1, "Image layer identity differs")
+    def descriptor_blob(descriptor, media_type):
+        require(type(descriptor) is dict and descriptor.get("mediaType") == media_type,
+                "Unexpected OCI descriptor media type")
+        value = descriptor.get("digest")
+        require(type(value) is str and re.fullmatch(r"sha256:[0-9a-f]{64}", value) is not None,
+                "Invalid OCI descriptor digest")
+        data = files["blobs/sha256/" + value.split(":")[1]]
+        require(type(descriptor.get("size")) is int and descriptor["size"] == len(data)
+                and value == "sha256:" + digest(data), "OCI descriptor size/SHA differs")
+        return data
+
+    require(json.loads(files["oci-layout"]) == {"imageLayoutVersion": "1.0.0"}, "Wrong OCI layout")
+    outer = json.loads(files["index.json"])
+    require(outer.get("schemaVersion") == 2 and outer.get("mediaType") == "application/vnd.oci.image.index.v1+json"
+            and len(outer["manifests"]) == 1, "Unexpected outer OCI index")
+    index_descriptor = outer["manifests"][0]
+    index = json.loads(descriptor_blob(index_descriptor, "application/vnd.oci.image.index.v1+json"))
+    require(index.get("schemaVersion") == 2 and index.get("mediaType") == index_descriptor["mediaType"],
+            "Invalid OCI index object")
+    selected = [item for item in index["manifests"]
+                if item.get("platform") == {"architecture": "amd64", "os": "linux"}]
+    require(len(selected) == 1, "Expected exactly one Linux AMD64 manifest")
+    manifest_descriptor = selected[0]
+    oci_manifest = json.loads(descriptor_blob(manifest_descriptor, "application/vnd.oci.image.manifest.v1+json"))
+    require(oci_manifest.get("schemaVersion") == 2 and oci_manifest.get("mediaType") == manifest_descriptor["mediaType"],
+            "Invalid OCI manifest object")
+    config_descriptor = oci_manifest["config"]
+    require(descriptor_blob(config_descriptor, "application/vnd.oci.image.config.v1+json") == config_bytes,
+            "OCI/Docker config links differ")
+    require(len(oci_manifest["layers"]) == len(entry["Layers"]), "OCI/Docker layer count differs")
+    for descriptor, layer_name in zip(oci_manifest["layers"], entry["Layers"]):
+        require(descriptor_blob(descriptor, "application/vnd.oci.image.layer.v1.tar+gzip") == files[layer_name]
+                and layer_name == "blobs/sha256/" + descriptor["digest"].split(":")[1],
+                "OCI/Docker layer links differ")
+    known = {index_descriptor["digest"]: {"role": "index", "descriptor": index_descriptor},
+             manifest_descriptor["digest"]: {"role": "manifest", "descriptor": manifest_descriptor},
+             config_descriptor["digest"]: {"role": "config", "descriptor": config_descriptor}}
+    require(len(known) == 3, "OCI identities unexpectedly overlap")
+    for field in ("Cmd", "OnBuild", "Healthcheck"):
+        require(not config["config"].get(field), "Unexpected active image config " + field)
     return {"tag": IMAGE_TAG, "config_id": "sha256:" + digest(config_bytes),
-            "diff_ids": diff_ids, "native": found[0], "container_image_config": config}
+            "diff_ids": diff_ids, "native": found[0], "container_image_config": config,
+            "verified_identity_chain": known}
+
+
+def validate_loaded_image(inspected, image):
+    require(type(inspected) is dict, "Loaded image inspect is not an object")
+    known = image["verified_identity_chain"]
+    identity = inspected.get("Id")
+    require(identity in known, "Loaded image ID is outside verified OCI chain")
+    descriptor = inspected.get("Descriptor")
+    if descriptor is not None:
+        require(type(descriptor) is dict and descriptor.get("digest") == identity,
+                "Loaded descriptor does not identify loaded image")
+        expected = known[identity]["descriptor"]
+        require(descriptor.get("mediaType") == expected["mediaType"]
+                and type(descriptor.get("size")) is int and descriptor["size"] == expected["size"],
+                "Loaded descriptor metadata differs")
+    config = image["container_image_config"]
+    require(inspected.get("Architecture") == config["architecture"] == "amd64"
+            and inspected.get("Os") == config["os"] == "linux", "Loaded image platform differs")
+    require(inspected.get("RootFS") == {"Type": "layers", "Layers": image["diff_ids"]},
+            "Loaded image rootfs differs")
+    actual_config = inspected.get("Config")
+    require(type(actual_config) is dict, "Loaded image Config absent")
+    for field in ("User", "Env", "Entrypoint", "WorkingDir", "Labels"):
+        require(actual_config.get(field) == config["config"].get(field), "Loaded image config differs: " + field)
+    for field in ("Cmd", "OnBuild", "Healthcheck"):
+        require(not actual_config.get(field), "Unexpected active loaded image config " + field)
+    return {"daemon_image_id": identity, "daemon_identity_role": known[identity]["role"],
+            "daemon_descriptor": descriptor, "verified_identity_chain": known,
+            "config_id": image["config_id"], "source_config_fields_match": True,
+            "rootfs_diff_ids_match": True, "platform": "linux/amd64"}
 
 
 class Commands:
@@ -535,7 +606,9 @@ def execute(output):
         commands.run("docker-load", [docker, "load", "--input", image_archive], root)
         loaded = commands.run("docker-loaded-image", [docker, "image", "inspect", IMAGE_TAG], root)
         inspected_image = json.loads(commands.output(loaded))
-        require(len(inspected_image) == 1 and inspected_image[0]["Id"] == image["config_id"], "Loaded image config differs")
+        require(type(inspected_image) is list and len(inspected_image) == 1, "Expected one loaded image")
+        loaded_identity = validate_loaded_image(inspected_image[0], image)
+        save(root / "runtime" / "loaded-image-identity.json", loaded_identity)
         require(not scoped_ids(commands, docker, root, name, "owned-prestate"), "Owned workload already exists")
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
@@ -560,7 +633,9 @@ def execute(output):
                     identifier = ids[0]
                 require(ids[0] == identifier, "Managed container changed during readiness")
                 native = inspect_container(commands, docker, root, identifier, "ready-inspect-" + str(attempt))
-                require(native["Image"] == image["config_id"], "Wrong managed image")
+                require(native["Image"] in image["verified_identity_chain"], "Wrong managed image")
+                require(native["Config"].get("Entrypoint") == image["container_image_config"]["config"]["Entrypoint"],
+                        "Wrong managed entrypoint")
                 require(native["Config"]["Labels"].get("toolhive-basename") == name, "Wrong workload ownership")
                 require(native["Config"]["Labels"].get("toolhive-transport") == "stdio", "Wrong backend transport")
                 require(native["HostConfig"]["NetworkMode"] == "none" and native["HostConfig"]["ReadonlyRootfs"],
