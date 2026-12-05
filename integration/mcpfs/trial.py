@@ -4,6 +4,9 @@ import base64
 import hashlib
 import json
 import os
+import re
+import signal
+import sys
 from pathlib import Path
 import subprocess
 import time
@@ -28,7 +31,31 @@ def save(name, value):
         stream.write('\n')
 
 def mounted():
-    return subprocess.run(['mountpoint', '-q', str(mount)], check=False).returncode == 0
+    # Read the kernel table without statting an unresponsive FUSE path.
+    target = os.fsencode(mount)
+    for line in Path('/proc/self/mountinfo').read_bytes().splitlines():
+        fields = line.split()
+        if len(fields) > 6:
+            point = re.sub(rb'\\([0-7]{3})', lambda m: bytes([int(m[1], 8)]), fields[4])
+            if point == target:
+                return True
+    return False
+
+
+def run_bounded(command, *, input=None, timeout=20):
+    child = subprocess.Popen(command, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        stdout, stderr = child.communicate(input=input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        # A bound also applies to pipe draining; daemon cleanup still runs if it expires.
+        stdout, stderr = child.communicate(timeout=5)
+        raise subprocess.TimeoutExpired(command, timeout, output=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(command, child.returncode, stdout, stderr)
 
 def native_children(pid):
     candidates = set()
@@ -62,15 +89,19 @@ with (out / 'daemon.stdout.log').open('xb') as stdout, (out / 'daemon.stderr.log
             time.sleep(0.2)
         server_pids = native_children(process.pid)
         assert len(server_pids) == 1, server_pids
-        assert os.statvfs(mount).f_flag & os.ST_RDONLY
-        names = sorted(p.name for p in (mount / 'tools').iterdir())
+        probe_code = "import json,os,sys; from pathlib import Path; p=Path(sys.argv[1]); print(json.dumps({'read_only': bool(os.statvfs(p).f_flag & os.ST_RDONLY), 'tools': sorted(x.name for x in (p/'tools').iterdir())}))"
+        probe = run_bounded([sys.executable, '-c', probe_code, str(mount)], timeout=10)
+        assert probe.returncode == 0 and not probe.stderr
+        discovery = json.loads(probe.stdout)
+        assert discovery['read_only']
+        names = discovery['tools']
         assert names == ['h0_base64', 'h0_cabi_layout', 'h0_merkle_root', 'h0_sha256'], names
         save('discovery.json', {'tools': names, 'driver_pid': process.pid, 'native_server_pids': server_pids, 'read_only_mount': True})
 
         def invoke(label, argv, expected=None, payload=None, error=False, contains=None):
             assert process.poll() is None and native_children(process.pid) == server_pids
             input_bytes = None if payload is None else (json.dumps(payload, ensure_ascii=False) + '\n').encode()
-            result = subprocess.run([str(x) for x in argv], input=input_bytes, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20, check=False)
+            result = run_bounded([str(x) for x in argv], input=input_bytes, timeout=20)
             for suffix, raw in [('stdout', result.stdout), ('stderr', result.stderr)]:
                 with (out / (label + '.' + suffix + '.bin')).open('xb') as stream:
                     stream.write(raw)
@@ -116,11 +147,13 @@ with (out / 'daemon.stdout.log').open('xb') as stdout, (out / 'daemon.stderr.log
     finally:
         unmount = None
         unmount_timed_out = False
+        unmount_error = None
         try:
             if mounted():
-                unmount = subprocess.run(['fusermount3', '-u', '--', str(mount)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15, check=False)
-        except subprocess.TimeoutExpired:
-            unmount_timed_out = True
+                unmount = run_bounded(['fusermount3', '-u', '--', str(mount)], timeout=15)
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            unmount_timed_out = isinstance(exc, subprocess.TimeoutExpired)
+            unmount_error = {'type': type(exc).__name__, 'message': str(exc)}
         forced = False
         try:
             returncode = process.wait(timeout=10)
@@ -139,14 +172,14 @@ with (out / 'daemon.stdout.log').open('xb') as stdout, (out / 'daemon.stderr.log
             if not remaining or time.monotonic() >= deadline:
                 break
             time.sleep(0.05)
-        cleanup = {'unmount_timed_out': unmount_timed_out, 'native_server_pids_remaining': remaining, 'unmount_returncode': None if unmount is None else unmount.returncode,
+        cleanup = {'unmount_error': unmount_error, 'unmount_timed_out': unmount_timed_out, 'native_server_pids_remaining': remaining, 'unmount_returncode': None if unmount is None else unmount.returncode,
                    'unmount_stdout': '' if unmount is None else unmount.stdout.decode(),
                    'unmount_stderr': '' if unmount is None else unmount.stderr.decode(),
                    'mounted_after_cleanup': mounted(), 'driver_returncode': returncode, 'forced_driver_stop': forced}
         save('cleanup.json', cleanup)
 if failure is not None:
     raise failure
-assert not cleanup['unmount_timed_out'], cleanup
+assert cleanup['unmount_error'] is None and not cleanup['unmount_timed_out'], cleanup
 assert cleanup['unmount_returncode'] == 0 and not cleanup['mounted_after_cleanup']
 assert cleanup['driver_returncode'] == 0 and not cleanup['forced_driver_stop'], cleanup
 assert not cleanup['native_server_pids_remaining'], cleanup
