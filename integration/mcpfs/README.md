@@ -72,9 +72,15 @@ mount/tools/h0_cabi_layout --fields 1,4,8,8
 Expected SHA-256: `ed6acec445a90ea20ab22cba018e3b88a56d437ff574f0158ac1d18fa6385033`.
 Expected C ABI result: `size=24 offsets=[0,4,8,16]`.
 
-To inspect error recovery, call `h0_cabi_layout --fields 1,3`; it should fail
-with -32602. The valid `--fields 1,4,8,8` call can then succeed on the same
-mount. The linked CI also checks an oversized Base64 argument followed by
+To inspect error recovery, run these commands from Terminal B in order:
+
+```bash
+mount/tools/h0_cabi_layout --fields 1,3
+mount/tools/h0_cabi_layout --fields 1,4,8,8
+```
+
+The first call should fail with -32602. The second should return
+`size=24 offsets=[0,4,8,16]` on the same mount. The linked CI also checks an oversized Base64 argument followed by
 a successful call, and verifies that the H0 server PID remains unchanged.
 
 When finished, unmount from Terminal B:
