@@ -1,0 +1,125 @@
+{
+  "scope": "Defined benchmark workload and selected argument controls, not a complete equivalent MCP implementation.",
+  "native_version": "0.1.6",
+  "protocol_version": "2024-11-05",
+  "initialize_result": {
+    "protocolVersion": "2024-11-05",
+    "capabilities": {
+      "tools": {}
+    },
+    "serverInfo": {
+      "name": "h0-mcp",
+      "version": "0.1.6"
+    }
+  },
+  "tools": [
+    {
+      "name": "h0_sha256",
+      "description": "Compute native SHA-256 hex digest of UTF-8 text",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "h0_base64",
+      "description": "Encode text's UTF-8 bytes as standard Base64 (+/ alphabet, = padding) for ASCII storage or transfer. Returns one text content block without line wrapping; empty input returns empty text. Computes locally without network calls or credentials.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "Text to encode, preserving newline bytes. At most 16384 decoded UTF-8 bytes; the complete JSON request line is also limited to 64 KiB. Empty text is valid.",
+            "examples": [
+              "",
+              "H0!",
+              "line1\nline2\n"
+            ]
+          }
+        },
+        "required": [
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "h0_merkle_root",
+      "description": "Compute content-addressed SHA-256 Merkle root and section count for H0 Tape source",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ]
+      }
+    },
+    {
+      "name": "h0_cabi_layout",
+      "description": "Compute cross-platform C ABI struct size and field offsets from byte widths (e.g. 1,4,8,8)",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "string",
+            "description": "Comma-separated field byte widths from 1, 2, 4 or 8, for example 1,4,8,8. Space, tab, line feed and carriage return may surround tokens; empty fields and other widths are invalid. At most 64 fields and 256 decoded UTF-8 bytes.",
+            "examples": [
+              "1,4,8,8",
+              "8"
+            ]
+          }
+        },
+        "required": [
+          "fields"
+        ]
+      }
+    }
+  ],
+  "decoded_UTF8_caps": {
+    "h0_sha256": 32768,
+    "h0_base64": 16384,
+    "h0_merkle_root": 32768,
+    "h0_cabi_layout": 256
+  },
+  "CABI_max_fields": 64,
+  "frame_bytes_before_LF": 65536,
+  "Merkle_contract": "Split bytes at LF; trim only ASCII SP/TAB/CR at both ends. Skip empty lines and lines beginning# or>. Hash each retained line as SHA256(H0SEC\\0+line); root=SHA256(H0ROOT\\0+concatenated32byte leaves).",
+  "source_commit": "6ddf8e7aaa2dfbc42ff182a22e2926d40b594de3",
+  "native_source_sha256": "a5685d87def816b23a41f4204697c8f863ebfd6adc3d6feebc3f626f907e397e",
+  "known_answers": {
+    "Merkle": [
+      {
+        "source": "",
+        "result": "root 493303d03f25a78b5140c14311daf3edb30cf7f64002e225c23273bebda84ca0 sections=0"
+      },
+      {
+        "source": "# report\n>+1\n \t0marker 7\t\r\n0flag 9",
+        "result": "root c61bd2dac85dbd13b210d69ef47efa22d3265012bf27df843e0e0baebabf1f43 sections=2"
+      }
+    ],
+    "CABI": [
+      {
+        "fields": "1,2,4",
+        "result": "size=8 offsets=[0,2,4]"
+      },
+      {
+        "fields": "8,1",
+        "result": "size=16 offsets=[0,8]"
+      },
+      {
+        "fields": "2,1,8,4",
+        "result": "size=24 offsets=[0,2,8,16]"
+      }
+    ]
+  }
+}
