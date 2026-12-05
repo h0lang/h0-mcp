@@ -114,7 +114,13 @@ with (out / 'daemon.stdout.log').open('xb') as stdout, (out / 'daemon.stderr.log
         failure = exc
         save('failure.json', {'type': type(exc).__name__, 'message': str(exc), 'driver_returncode': process.poll()})
     finally:
-        unmount = subprocess.run(['fusermount3', '-u', '--', str(mount)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15, check=False) if mounted() else None
+        unmount = None
+        unmount_timed_out = False
+        try:
+            if mounted():
+                unmount = subprocess.run(['fusermount3', '-u', '--', str(mount)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15, check=False)
+        except subprocess.TimeoutExpired:
+            unmount_timed_out = True
         forced = False
         try:
             returncode = process.wait(timeout=10)
@@ -133,13 +139,14 @@ with (out / 'daemon.stdout.log').open('xb') as stdout, (out / 'daemon.stderr.log
             if not remaining or time.monotonic() >= deadline:
                 break
             time.sleep(0.05)
-        cleanup = {'native_server_pids_remaining': remaining, 'unmount_returncode': None if unmount is None else unmount.returncode,
+        cleanup = {'unmount_timed_out': unmount_timed_out, 'native_server_pids_remaining': remaining, 'unmount_returncode': None if unmount is None else unmount.returncode,
                    'unmount_stdout': '' if unmount is None else unmount.stdout.decode(),
                    'unmount_stderr': '' if unmount is None else unmount.stderr.decode(),
                    'mounted_after_cleanup': mounted(), 'driver_returncode': returncode, 'forced_driver_stop': forced}
         save('cleanup.json', cleanup)
 if failure is not None:
     raise failure
+assert not cleanup['unmount_timed_out'], cleanup
 assert cleanup['unmount_returncode'] == 0 and not cleanup['mounted_after_cleanup']
 assert cleanup['driver_returncode'] == 0 and not cleanup['forced_driver_stop'], cleanup
 assert not cleanup['native_server_pids_remaining'], cleanup

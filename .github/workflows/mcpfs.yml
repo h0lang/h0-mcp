@@ -8,11 +8,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      CARGO_HOME: ${{ runner.temp }}/h0-mcpfs-cargo
-      CARGO_TARGET_DIR: ${{ runner.temp }}/h0-mcpfs-target
-      RUSTUP_HOME: ${{ runner.temp }}/h0-mcpfs-rustup
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+    - name: Initialize isolated build paths
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf 'CARGO_HOME=%s/h0-mcpfs-cargo\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        printf 'CARGO_TARGET_DIR=%s/h0-mcpfs-target\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        printf 'RUSTUP_HOME=%s/h0-mcpfs-rustup\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
     - name: Checkout reviewed H0 integration test
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
