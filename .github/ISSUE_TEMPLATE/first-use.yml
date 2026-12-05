@@ -1,0 +1,62 @@
+name: First use or setup help
+description: Share a useful result or get help with your first H0 MCP setup.
+title: "[First use] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us what you tried, whether it worked, or where you got stuck.
+        Reporting is optional. This issue will be public, so leave out credentials and private inputs.
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: What happened?
+      options:
+        - Completed a useful task
+        - Blocked during download or setup
+        - Connected, but a tool or client failed
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: What did you want to do, and what happened?
+      description: Describe the task and the result, or the step where you need help.
+      placeholder: I wanted to ... I tried ... The result was ...
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Server version or installation source
+      description: Leave this blank if you could not install the server or do not know.
+      placeholder: For example, H0 MCP 0.1.8 from a GitHub release or Scoop
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Client and operating system
+      placeholder: For example, Inspector 2.18.0 on Windows x64
+    validations:
+      required: false
+  - type: dropdown
+    id: context
+    attributes:
+      label: Report context
+      description: Optional context for understanding the result.
+      options:
+        - Personal or team use
+        - H0 maintainer testing
+        - Automated evaluation
+        - Prefer not to say
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Optional result or error
+      description: A small redacted output, error, or public example can help. Do not include keys, tokens, or private data.
+    validations:
+      required: false

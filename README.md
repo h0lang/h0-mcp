@@ -134,6 +134,12 @@ if ((Get-FileHash .\h0-mcp-windows-x64.exe -Algorithm SHA256).Hash -ne $expected
 
 The Windows checksum is pinned to this release. The release also publishes [SHA256SUMS.txt](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/SHA256SUMS.txt) for both executables.
 
+## First use and setup help
+
+New to the server? The [Windows Inspector walkthrough](examples/inspector/README.md) takes you from a checksum-verified download to your first tool calls, before connecting a model.
+
+If you complete a useful task or get stuck, [share your first-use result or ask for setup help](https://github.com/h0lang/h0-mcp/issues/new?template=first-use.yml). Describe what you wanted to do, what happened, and your client or installation source if known. A small redacted result or error can help us reproduce a problem. Reporting is optional and public; omit credentials and private inputs.
+
 ## Connect an MCP client
 
 The server communicates through stdin and stdout. An interactive launch waits for MCP messages; it does not open a browser or listen on a network port.
