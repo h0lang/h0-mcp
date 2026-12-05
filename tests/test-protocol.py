@@ -106,6 +106,43 @@ def check_argument_text_encodings(binary):
     print("ALL 24 ARGUMENT-TEXT REFERENCES AND 14 RECOVERY PINGS PASSED!")
 
 
+def check_parameter_structures(binary):
+    """Non-object MCP params are invalid requests; each rejection must recover."""
+    messages, expected = [], []
+    identifier = 7000
+    for method in ("initialize", "ping", "tools/list", "tools/call", "unknown_method"):
+        for value in (None, False, True, 0, -1, 1.5, "text", []):
+            messages.append({"jsonrpc": "2.0", "id": identifier,
+                             "method": method, "params": value})
+            expected.append({"jsonrpc": "2.0", "id": identifier,
+                             "error": {"code": -32600, "message": "Invalid Request"}})
+            identifier += 1
+            messages.append({"jsonrpc": "2.0", "id": identifier, "method": "ping"})
+            expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+            identifier += 1
+    # These are MCP envelope controls, not complete method-schema checks.
+    for parameters in ({}, {"_meta": {}}):
+        messages.append({"jsonrpc": "2.0", "id": identifier,
+                         "method": "ping", "params": parameters})
+        expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+        identifier += 1
+    messages.append({"jsonrpc": "2.0", "method": "notifications/initialized",
+                     "params": {}})
+    messages.append({"jsonrpc": "2.0", "id": identifier, "method": "ping"})
+    expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+    identifier += 1
+    # A malformed envelope without an id follows existing invalid-request handling.
+    messages.append({"jsonrpc": "2.0", "method": "ping", "params": False})
+    expected.append({"jsonrpc": "2.0", "id": None,
+                     "error": {"code": -32600, "message": "Invalid Request"}})
+    messages.append({"jsonrpc": "2.0", "id": identifier, "method": "ping"})
+    expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+    assert len(messages) == 86 and len(expected) == 85
+    responses = session(binary, messages)
+    assert responses == expected, responses
+    print("ALL 41 NON-OBJECT-PARAM REJECTIONS, 41 RECOVERY PINGS AND 3 ENVELOPE CONTROLS PASSED!")
+
+
 def main(binary):
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -189,6 +226,10 @@ def main(binary):
         assert response["id"] == index and response["error"]["code"] == -32602
     print("ALL 13 BASE64 REFERENCES AND 5 INPUT REJECTIONS PASSED!")
     check_argument_text_encodings(binary)
+    if server_version >= (0, 1, 8):
+        check_parameter_structures(binary)
+    else:
+        print("HISTORICAL BASELINE ONLY: primitive params rejection requires server >= 0.1.8")
     # Token-rich frame capacity is a new contract from 0.1.6 onward.
     # Historical released containers still run every common assertion above.
     if server_version >= (0, 1, 6):
