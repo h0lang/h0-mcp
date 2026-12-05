@@ -157,23 +157,34 @@ def check_cabi_width_syntax(binary):
 
 
 def check_token_rich_frames(binary):
-    """Valid token-rich JSON below the frame limit must dispatch and recover."""
-    messages, expected = [], []
-    for index, count in enumerate([1100, 21000]):
+    """Valid token-rich JSON through the inclusive frame limit must recover."""
+    frames, expected = [], []
+    for index, count in enumerate([1100, 21000, 32000]):
         identifier = 4000 + index * 2
         message = {"jsonrpc": "2.0", "id": identifier, "method": "ping",
                    "ignored": [0] * count}
-        frame_bytes = len(json.dumps(message, ensure_ascii=False).encode("utf-8"))
-        assert frame_bytes < 65536, frame_bytes
-        if count == 21000:
-            assert frame_bytes >= 60000, frame_bytes
-        messages.extend([message, {"jsonrpc": "2.0", "id": identifier + 1,
-                                   "method": "ping"}])
+        if count == 32000:
+            frame = json.dumps(message, separators=(",", ":")).encode("utf-8")
+            assert len(frame) < 65536, len(frame)
+            frame += b" " * (65536 - len(frame))
+            assert len(frame) == 65536
+        else:
+            frame = json.dumps(message, ensure_ascii=False).encode("utf-8")
+            assert len(frame) < 65536, len(frame)
+            if count == 21000:
+                assert len(frame) >= 60000, len(frame)
+        assert json.loads(frame) == message, "Serialized frame is not the intended valid JSON"
+        frames.extend([frame, json.dumps({"jsonrpc": "2.0", "id": identifier + 1,
+                                         "method": "ping"}).encode("utf-8")])
         expected.extend([identifier, identifier + 1])
-    responses = utf8_session(binary, messages)
+    result = subprocess.run([str(Path(binary).resolve())], input=b"\n".join(frames) + b"\n",
+                            capture_output=True, timeout=20, check=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert not result.stderr, result.stderr
+    responses = [json.loads(line) for line in result.stdout.splitlines()]
     assert responses == [{"jsonrpc": "2.0", "id": identifier, "result": {}}
                          for identifier in expected], responses
-    print("ALL 2 TOKEN-RICH VALID FRAMES AND 2 RECOVERY PINGS PASSED!")
+    print("ALL 3 TOKEN-RICH VALID FRAMES AND 3 RECOVERY PINGS PASSED!")
 
 
 def main(binary):
