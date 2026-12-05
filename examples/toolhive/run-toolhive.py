@@ -801,9 +801,17 @@ def execute(output):
                 result["errors"].append(detail)
 
             stop_before, stop_after_spawn = None, None
+            stop_authorized = False
+            lifecycle["stop_authorized"] = False
             try:
                 require(identifier is not None, "No owned native identity before stop")
+                before_stop_ids = scoped_ids(commands, docker, root, name, "before-stop-containers")
+                lifecycle["container_ids_before_stop"] = before_stop_ids
+                require(before_stop_ids == [identifier], "Ambiguous workload ownership before stop")
                 current = inspect_container(commands, docker, root, identifier, "before-stop-inspect")
+                require(current["Config"].get("Labels", {}).get("toolhive-basename") == name and
+                        current["Config"].get("Labels", {}).get("toolhive-transport") == "stdio",
+                        "Native workload labels differ before stop")
                 native_pre_stop = native_observation(current)
                 lifecycle["native_before_stop"] = native_pre_stop
                 save(root / "runtime" / "native-before-stop.json", native_pre_stop)
@@ -812,9 +820,12 @@ def execute(output):
                 require(foreground["process"].poll() is None, "Foreground exited before controlled stop")
                 stop_before = stderr_checkpoint(root, "before-stop")
                 lifecycle["before_stop_checkpoint"] = stop_before
+                stop_authorized = True
+                lifecycle["stop_authorized"] = True
             except Exception as error:
                 cleanup_error("before_stop_observation", error)
             try:
+                require(stop_authorized, "Name-based stop withheld: ownership or observation unverified")
                 save(root / "runtime" / "controlled-stop-intent.json", {
                     "requested_at": now(), "unix_ns": time.time_ns(),
                     "monotonic_ns": time.monotonic_ns(), "owned_container_id": identifier,
@@ -844,13 +855,20 @@ def execute(output):
                 remaining = scoped_ids(commands, docker, root, name, "cleanup-containers")
                 lifecycle["remaining_container_ids_before_remove"] = remaining
                 if remaining:
-                    if identifier is not None and remaining != [identifier]:
-                        cleanup_error("owned_identity", RuntimeError("Unexpected remaining workload ID"))
-                    if len(remaining) == 1:
-                        before_remove = inspect_container(commands, docker, root, remaining[0], "before-remove-inspect")
-                        lifecycle["before_remove_running"] = before_remove["State"]["Running"]
-                        if before_remove["State"]["Running"]:
-                            cleanup_error("native_stop_observation", RuntimeError("Container still running after ordinary stop"))
+                    require(identifier is not None and remaining == [identifier],
+                            "Name-based removal withheld: ambiguous captured workload identity")
+                    before_remove = inspect_container(commands, docker, root, identifier, "before-remove-inspect")
+                    lifecycle["before_remove_running"] = before_remove["State"]["Running"]
+                    require(before_remove["Config"].get("Labels", {}).get("toolhive-basename") == name and
+                            before_remove["Config"].get("Labels", {}).get("toolhive-transport") == "stdio",
+                            "Native workload labels differ before removal")
+                    require(native_before is not None and before_remove["Image"] == native_before["image_id"] and
+                            before_remove["Config"].get("Entrypoint") == native_before["entrypoint"] and
+                            before_remove["State"].get("StartedAt") == native_before["started_at"] and
+                            before_remove["RestartCount"] == 0,
+                            "Native workload identity differs before removal")
+                    require(before_remove["State"]["Running"] is False,
+                            "Name-based removal withheld: captured container is still running")
                     # This is the one ordinary named removal, not a repeated stop or a Docker kill.
                     lifecycle["normal_rm_calls"] += 1
                     removed = commands.run("thv-rm", [thv, "rm", name], root, timeout=330, checked=False)
