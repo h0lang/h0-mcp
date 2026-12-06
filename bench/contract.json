@@ -1,6 +1,6 @@
 {
   "scope": "Defined benchmark workload and selected argument controls, not a complete equivalent MCP implementation.",
-  "native_version": "0.1.9",
+  "native_version": "0.1.10",
   "protocol_version": "2024-11-05",
   "initialize_result": {
     "protocolVersion": "2024-11-05",
@@ -9,7 +9,7 @@
     },
     "serverInfo": {
       "name": "h0-mcp",
-      "version": "0.1.9"
+      "version": "0.1.10"
     }
   },
   "tools": [
