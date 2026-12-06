@@ -12,15 +12,15 @@ The server implements JSON-RPC 2.0 over stdio. Released **0.1.11** exposes five 
 
 ## Download and discovery
 
-The current standalone release is **0.1.11**. Scoop, Homebrew, Docker and the recorded Glama runtime remain on native **0.1.10**, with four tools; use the direct 0.1.11 download for `h0_base64_decode`. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry entry and experimental MCPB bundle remain pinned to **0.1.6**. Each recorded client replay states its own pinned server version. Glama deployment revision numbers are separate from native binary versions; see the Glama entry below.
+The current standalone release is **0.1.11**. Direct downloads, the Linux amd64 Docker image and Glama deployment revision **0.1.8** now package native **0.1.11**, with five tools including `h0_base64_decode`. Scoop and Homebrew remain on native **0.1.10**, with four tools. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry entry and experimental MCPB bundle remain pinned to **0.1.6**. Each recorded client replay states its own pinned server version. Glama deployment revision numbers are separate from native binary versions; see the Glama entry below.
 
 - [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.6): `io.github.h0lang/h0-mcp`, version `0.1.6`.
-- [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama deployment revision **0.1.7** packages checksum-verified native **0.1.10** Linux x64. Its 2026-12-06 build initialized version 0.1.10 and discovered all four tools; see the [build observations](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-glama-native0110-build-validation-2026-12-06.json). The earlier [0.1.8 Inspector check](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-glama-native018-validation-2026-12-06.json) recorded two hosted computations. Those computations were not repeated on the new deployment. These are maintainer checks, not external adoption. The [browser check](#browser-tool-check-with-glama) explains how to try the tools.
+- [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama deployment revision **0.1.8** packages checksum-verified native **0.1.11** Linux x64. Its 2026-12-06 build initialized native version 0.1.11 and discovered all five tools, including `h0_base64_decode`; see the [build observations](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-glama-native0111-build-validation-2026-12-06.json). The earlier [0.1.8 Inspector check](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-glama-native018-validation-2026-12-06.json) recorded two hosted computations. Those computations were not repeated on the new deployment. These are maintainer checks, not external adoption. The [browser check](#browser-tool-check-with-glama) explains how to try the tools.
 - [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-linux-x64): 58,723 bytes, SHA-256 `ccda9deebde49467242b9c8b5a4ba4dc5322d0867ffe05566dcb0262711ad8df`.
 - [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-windows-x64.exe): 59,904 bytes, SHA-256 `17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232`.
 - [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-x64.mcpb): 31,909 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `56b48b931fe4816bbc305b9cdb288450a1f4e994fb76e94372df86618a344203`.
 - [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/SHA256SUMS.txt).
-- [Linux amd64 image archive, native 0.1.10](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-amd64-image.tar.gz): 20,097 bytes compressed; [image checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-image-SHA256SUMS.txt). Docker and a Linux amd64-capable host are separate dependencies.
+- [Linux amd64 image archive, native 0.1.11](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-linux-amd64-image.tar.gz): 21,110 bytes compressed; [image checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-image-SHA256SUMS.txt). Docker and a Linux amd64-capable host are separate dependencies.
 
 The 0.1.6 bundle manifest passed the official schema, and both extracted executable byte sequences match the verified native release assets. Native release CI passed protocol/frame and current definition tests on Windows and Linux, including three token-rich valid JSON frames and three recovery pings. The official Registry latest entry and public bundle hash were verified. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
 
@@ -110,17 +110,17 @@ Use the verified executable's absolute path as your client's stdio command. Clie
 
 ### Current Linux amd64 image archive
 
-The downloadable 0.1.10 Docker-save archive is 20,097 bytes, SHA-256 `a87026a38750360c5fc709adec77136b76fed614a33187ca322ff136bed4bed9`. Docker and a host with Linux amd64 support are required separately. Run in a fresh directory; the checksum check must succeed before loading or starting the image:
+The downloadable 0.1.11 Docker-save archive is 21,110 bytes, SHA-256 `b9baa376539ef7a3a61b813cdd65eacbeecec6552365776050e6d62da2b1ba6d`. Docker and a host with Linux amd64 support are required separately. Run in a fresh directory; the checksum check must succeed before loading or starting the image:
 
 ```sh
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-amd64-image.tar.gz &&
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-image-SHA256SUMS.txt &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-linux-amd64-image.tar.gz &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-image-SHA256SUMS.txt &&
 sha256sum -c h0-mcp-image-SHA256SUMS.txt &&
 docker load --input h0-mcp-linux-amd64-image.tar.gz &&
-docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.10
+docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.11
 ```
 
-The [main image producer CI run](https://github.com/h0lang/h0-mcp/actions/runs/47600765724) checked out [source 54d8153](https://github.com/h0lang/h0-mcp/tree/54d81538c50a300452ade38d923fbffe9931b193), ran the protocol, request-ID and exact tool-definition suites through the restricted Docker wrapper, and verified the exported image configuration. The request-ID suite also checked the 0.1.10 long-method regression: eight unknown-method cases, eight silent notifications, 12 invalid controls and 28 recovery pings. The public archive bytes match the tested CI artifact. The process reads JSON-RPC on stdin and requires no published port or host-directory mount.
+The [main image producer CI run](https://github.com/h0lang/h0-mcp/actions/runs/47607961627) checked out [source b0758ae](https://github.com/h0lang/h0-mcp/tree/b0758ae6440202b6851d364f155ab17b41c13d5e), ran the protocol, request-ID and exact tool-definition suites through the restricted Docker wrapper, and verified the exported image configuration. The tool-definition suite checked the decoder references, rejections and exact-name dispatch. The request-ID suite also retained the long-method regression: eight unknown-method cases, eight silent notifications, 12 invalid controls and 28 recovery pings. The public archive bytes match the tested CI artifact. The process reads JSON-RPC on stdin and requires no published port or host-directory mount.
 
 ## Install a released executable
 
@@ -151,10 +151,10 @@ The Windows checksum is pinned to this release. The release also publishes [SHA2
 
 ## Browser tool check with Glama
 
-The hosted route uses Glama's sandbox and proxy, separately from the native executable. It requires no local H0 installation and does not use model chat. The H0 maintainer verified this path on 2026-12-06.
+The hosted route uses Glama's sandbox and proxy, separately from the native executable. It requires no local H0 installation and does not use model chat. The H0 maintainer verified this path on 2026-12-06. The two Inspector computations below were recorded with native 0.1.8, not the separately numbered Glama deployment revision 0.1.8. The newer deployment uses native 0.1.11; its build verified initialization and five-tool discovery, without repeating those hosted computations.
 
 1. Open the [Glama Base64 tool page](https://glama.ai/mcp/servers/h0lang/h0-mcp/tools/h0_base64). Choose **Try in Browser**, then **Start Inspector**. Sign in if prompted.
-2. In **Tools (4)**, select `h0_base64`, enter `H0!` in `input`, and choose **Execute**. The result is `SDAh`.
+2. In the tools list (recorded as **Tools (4)** on native 0.1.8), select `h0_base64`, enter `H0!` in `input`, and choose **Execute**. The result is `SDAh`.
 3. Select `h0_sha256`, enter that `SDAh` result in `input`, and choose **Execute**. Expect `91f0770bac659f829857647edd36cfabe2c4f193b50eb4390e16ad3eb646ddb2`.
 4. Choose **Disconnect** when finished. Glama manages the sandbox server's lifetime; persistent hosting is a separate option.
 
