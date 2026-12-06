@@ -34,7 +34,7 @@ Choose a writable task directory. Obtain the official Go archive and native serv
 python -B run.py --go 'D:\tools\go\bin\go.exe' --native 'D:\native tools 한글\h0-mcp.exe' --out 'D:\H0-replays\eino-first-run'
 ```
 
-`--out` must be a new directory. The runner copies the exact consumer source and lockfile there, generates independent fixtures, verifies Go 1.24.13, downloads checksum-verified modules, runs `go mod verify`, builds with `-mod=readonly`, and invokes the original adapter. Temporary files, Go caches, logs and build outputs stay under that directory. The runtime environment contains only Windows system-root and task-temp variables; model credentials are not forwarded.
+`--out` must be a new directory. The runner copies the exact consumer source and lockfile there, generates independent fixtures, verifies Go 1.24.13, downloads checksum-verified modules, runs `go mod verify`, builds with `-mod=readonly`, and invokes the original adapter. Temporary files, Go caches, logs and build outputs stay under that directory. Go subprocesses set `GOWORK=off` so an enclosing `go.work` cannot replace the pinned module graph. The runtime environment contains only Windows system-root and task-temp variables; model credentials are not forwarded.
 
 Per-command stdout and stderr files are opened before launch so partial diagnostics remain if a command times out. Failed commands stop the runner; inspect the retained logs rather than treating the recording as a new successful run. A failed native call inside the replay is retained in observed-results.json when the ordinary Go error path completes. Abnormal termination may leave an incomplete report.
 

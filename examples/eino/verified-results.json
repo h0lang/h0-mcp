@@ -44,5 +44,30 @@
     "new_task_caches": true,
     "scope": "Maintained runner on Windows x64 / Go 1.24.13 / D: task output; other drives accepted but not runtime-tested",
     "runner_SHA256": "f803a8a1b982427bf562f9eb2afa6176fe0b2886dce5ecafda5e58c10f605740"
+  },
+  "workspace_isolation_regression": {
+    "passed": true,
+    "actual_Eino_InvokableRun_outcomes": 35,
+    "positive_references": 23,
+    "SDK_invalid_params_sentinels": 5,
+    "same_original_client_recoveries": 5,
+    "fresh_second_client_results": 2,
+    "five_tool_discoveries": 2,
+    "legacy_protocol": "2024-11-05",
+    "ordinary_close_completed": 2,
+    "native_OS_reaping_independently_inspected": false,
+    "model_calls": 0,
+    "full_agent_execution": false,
+    "fixture_sha256": "b74de8ad3c0443cab51685ac3467b5117681ff729e149a5e682906f2c860bd26",
+    "enclosing_workspace": true,
+    "control": {
+      "without_GOWORK_off_exit": 1,
+      "with_GOWORK_off_exit": 0,
+      "parent_workspace_is_valid_but_excludes_example_module": true,
+      "negative_control_exercised_original_go_workspace_discovery": true,
+      "H0_native_executed_in_control": false
+    },
+    "runner_SHA256": "4550c25251413d2107bb39364b2014c523d11d58a91ab8969c34c16b8a2fe29d",
+    "all_pinned_Go_modules_verified": true
   }
 }

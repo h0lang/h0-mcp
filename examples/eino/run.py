@@ -30,7 +30,7 @@ def main():
     temp = out / 'tmp'
     temp.mkdir()
     env = {k: v for k, v in os.environ.items() if k.upper() in {'SYSTEMROOT', 'WINDIR', 'COMSPEC'}}
-    env.update(TEMP=str(temp), TMP=str(temp), GOTMPDIR=str(temp), GOENV='off', GOTOOLCHAIN='local',
+    env.update(TEMP=str(temp), TMP=str(temp), GOTMPDIR=str(temp), GOENV='off', GOTOOLCHAIN='local', GOWORK='off',
                GOPATH=str(out / 'gopath'), GOMODCACHE=str(out / 'gopath/pkg/mod'),
                GOCACHE=str(out / 'gocache'), GOPROXY='https://proxy.golang.org',
                GOSUMDB='sum.golang.org', CGO_ENABLED='0',
