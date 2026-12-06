@@ -157,7 +157,7 @@ def check_cabi_width_syntax(binary):
     print("ALL 28 INVALID WIDTH LISTS, 11 C ABI REFERENCES AND 39 RECOVERY PINGS PASSED!")
 
 
-def main(binary, expected_version="0.1.9"):
+def main(binary, expected_version="0.1.10"):
     responses = session(binary, [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2024-11-05", "capabilities": {},
@@ -247,6 +247,6 @@ def main(binary, expected_version="0.1.9"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", nargs="?", default="./h0-mcp")
-    parser.add_argument("--expected-version", choices=("0.1.7", "0.1.8", "0.1.9"), default="0.1.9")
+    parser.add_argument("--expected-version", choices=("0.1.7", "0.1.8", "0.1.9", "0.1.10"), default="0.1.10")
     options = parser.parse_args()
     main(options.binary, options.expected_version)
