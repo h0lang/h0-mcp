@@ -4,7 +4,7 @@ This model-free replay uses ModelContextProtocol.Core 2.4.1 from NuGet and H0 MC
 
 The recorded platform is Windows 11 x64, .NET SDK 9.0.200 and runtime 9.0.2. The NuGet package includes a net9.0 assembly; its loaded DLL SHA256 matched the DLL inside the official package. These consumer checks do not build or test the SDK repository itself, which requires .NET SDK 10 or later.
 
-The [downloadable nine-file replay archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-CSharp-SDK-2.4.1-native-MCP-Windows-replay-2026-12-06.zip) contains the same runnable source. From a repository checkout, copy this directory into a fresh D: folder before following the commands below. The source and lockfile are also directly available here for inspection.
+The [downloadable nine-file replay archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-CSharp-SDK-2.4.1-native-MCP-Windows-replay-v2-2026-12-06.zip) contains the same runnable source. From a repository checkout, copy this directory into a fresh D: folder before following the commands below. The source and lockfile are also directly available here for inspection.
 
 ## Reproduce on Windows
 
@@ -30,7 +30,7 @@ python -O -B .\verify.py .\new-run\results.json
 if ($LASTEXITCODE -ne 0) { throw 'Independent verification failed' }
 ```
 
-The runner refuses an existing output directory, verifies native size and SHA256 before execution, restores with locked mode, builds the consumer, and runs it. Build outputs stay under the extracted project, while temporary files, .NET home and NuGet caches stay under the new run folder. Command stdout/stderr and complete actual SDK results are retained. The independent verifier uses explicit checks and also works with Python assertions disabled.
+The runner refuses an existing output directory, verifies native size and SHA256 before execution, restores with locked mode, builds the consumer, and runs it. Build outputs stay under the extracted project, while temporary files, .NET home and NuGet caches stay under the new run folder. Command stdout/stderr and complete actual SDK results are retained. The independent verifier uses explicit checks and also works with Python assertions disabled. Log files are opened before each command starts, so partial stdout and stderr survive a restore, build or replay timeout. A controlled child-process timeout verified that behavior.
 
 ## What passed
 

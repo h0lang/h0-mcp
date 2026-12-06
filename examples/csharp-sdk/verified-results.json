@@ -17,5 +17,7 @@
   "native_sha256": "17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232",
   "platform": "Windows 11 x64",
   "SDK_consumer_build": true,
-  "SDK_repository_build_or_tests": false
+  "SDK_repository_build_or_tests": false,
+  "runner_timeout_partial_diagnostics_verified": true,
+  "timeout_test_scope": "Controlled Python child timed out in the runner; no SDK, model or H0 compiler was used for that fault test."
 }

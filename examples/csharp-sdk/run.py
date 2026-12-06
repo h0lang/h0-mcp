@@ -33,9 +33,11 @@ commands = [
     ['dotnet', str(project / 'bin/Release/net9.0/H0Replay.dll'), str(native), str(fixture_path), str(scratch / 'results.json')],
 ]
 for index, command in enumerate(commands):
-    result = subprocess.run(command, cwd=project, env=env, capture_output=True, timeout=120)
-    (scratch / (str(index) + '.stdout')).write_bytes(result.stdout)
-    (scratch / (str(index) + '.stderr')).write_bytes(result.stderr)
+    with (scratch / (str(index) + '.stdout')).open('xb') as stdout, (scratch / (str(index) + '.stderr')).open('xb') as stderr:
+        try:
+            result = subprocess.run(command, cwd=project, env=env, stdout=stdout, stderr=stderr, timeout=120)
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError('Command timed out; partial stdout/stderr retained: ' + str(index)) from error
     if result.returncode:
         raise RuntimeError('Command failed; see stdout/stderr files: ' + str(index))
 proof = verify(scratch / 'results.json')
