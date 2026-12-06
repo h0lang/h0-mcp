@@ -1,6 +1,8 @@
 """Download verified build/native artifacts and run a model-free Java MCP replay."""
 import argparse, hashlib, json, os, pathlib, shutil, subprocess, urllib.request, zipfile
 
+from fixture_cases import write_fixtures
+
 ROOT = pathlib.Path(__file__).resolve().parent
 MAVEN_URL = 'https://downloads.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.zip'
 MAVEN_SHA512 = 'ed41650d42485cfc243fad22158caf9cbb5dc408ce7a09ddb94dd42a019de929ca43065bfa450612cf12bf78b5cafa3884b96c090de326ff590448c933454af3'
@@ -43,6 +45,8 @@ def main():
     need(java.is_file(), 'JDK java.exe missing')
     for name in ['tmp', 'home', 'project', 'tools']:
         (work / name).mkdir()
+    fixture_path = work / 'fixtures.json'
+    write_fixtures(fixture_path)
     project = work / 'project'
     shutil.copyfile(ROOT / 'pom.xml', project / 'pom.xml')
     source = project / 'src/main/java/H0Replay.java'
@@ -84,9 +88,9 @@ def main():
     result_file = work / 'results.json'
     run([str(java), '-XX:-UsePerfData', '-Djava.io.tmpdir=' + str(work / 'tmp'),
          '-Duser.home=' + str(work / 'home'), '-Dfile.encoding=UTF-8', '-cp', cp, 'H0Replay',
-         str(binary), str(ROOT / 'fixtures.json'), str(result_file)], work, env, work / 'replay')
+         str(binary), str(fixture_path), str(result_file)], work, env, work / 'replay')
     report = json.loads(result_file.read_bytes())
-    fixtures = json.loads((ROOT / 'fixtures.json').read_bytes())
+    fixtures = json.loads(fixture_path.read_bytes())
     wanted = {f['label']: f for name in ['positive', 'negative', 'recovery', 'reconnect'] for f in fixtures[name]}
     need(report['passed'] is True and report['checks'] == len(report['rows']) == len(wanted) == 35, 'Incomplete replay')
     need(len({r['label'] for r in report['rows']}) == 35 and len(report['sessions']) == 2, 'Missing cases or session')

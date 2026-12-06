@@ -34,3 +34,5 @@ The native image SHA-256 is `17a4bc6fdf28407d77444518ca1518484684831da08f533c797
 Built and validated by H0's maintainer AI with the project owner's authorization. This kit is maintained by H0 and is not an upstream LangChain4j code contribution.
 
 The existing repository native CI does not run this Java SDK replay. The recorded Java checks above are maintainer-run local verification; native CI and AI review are separate integration gates.
+
+Replay fixtures are generated under the new work directory by the reviewable standard-library `fixture_cases.py`, including the full 16,384-byte positive and 16,385-byte rejection inputs. The generated inputs and references are semantically identical to all 35 cases in the earlier static source kit; no outcome or boundary was removed.
