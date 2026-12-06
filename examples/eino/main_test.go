@@ -25,12 +25,18 @@ func TestRetainAdapterValidationFailures(t *testing.T) {
 		{"tool-error", `{"isError":true,"content":[{"type":"text","text":"error"}]}`, "invalid result shape"},
 		{"multiple-content", `{"content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}`, "invalid result shape"},
 		{"reference-mismatch", `{"content":[{"type":"text","text":"wrong"}]}`, "reference mismatch"},
+		{"missing-text", `{"content":[{"type":"text"}]}`, "invalid result shape"},
+		{"null-text", `{"content":[{"type":"text","text":null}]}`, "invalid result shape"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			label := "diagnostic-" + tc.name
 			r := Report{}
-			c := Case{Label: label, Tool: "fixture", Arguments: []byte(`{}`), Expected: "expected"}
+			expected := "expected"
+			if tc.name == "missing-text" || tc.name == "null-text" {
+				expected = ""
+			}
+			c := Case{Label: label, Tool: "fixture", Arguments: []byte(`{}`), Expected: expected}
 			err := invoke(context.Background(), 1, responseFixture{tc.raw}, c, false, &r)
 			if err == nil || !strings.Contains(err.Error(), label) || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("missing labeled validation error: %v", err)
@@ -47,10 +53,18 @@ func TestRetainAdapterValidationFailures(t *testing.T) {
 }
 
 func TestRetainSuccessfulAdapterResultOnce(t *testing.T) {
-	raw := `{"content":[{"type":"text","text":"ok"}]}`
-	r := Report{}
-	err := invoke(context.Background(), 1, responseFixture{raw}, Case{Label: "success", Tool: "fixture", Arguments: []byte(`{}`), Expected: "ok"}, false, &r)
-	if err != nil || len(r.Outcomes) != 1 || r.Outcomes[0].Text != "ok" || r.Outcomes[0].RawResult != raw || r.Outcomes[0].Error != "" {
-		t.Fatalf("successful result not retained once: %v %#v", err, r.Outcomes)
+	for _, value := range []string{"ok", ""} {
+		name := "text"
+		if value == "" {
+			name = "empty-text"
+		}
+		t.Run(name, func(t *testing.T) {
+			raw := `{"content":[{"type":"text","text":"` + value + `"}]}`
+			r := Report{}
+			err := invoke(context.Background(), 1, responseFixture{raw}, Case{Label: "success", Tool: "fixture", Arguments: []byte(`{}`), Expected: value}, false, &r)
+			if err != nil || len(r.Outcomes) != 1 || r.Outcomes[0].Text != value || r.Outcomes[0].RawResult != raw || r.Outcomes[0].Error != "" {
+				t.Fatalf("successful result not retained once: %v %#v", err, r.Outcomes)
+			}
+		})
 	}
 }

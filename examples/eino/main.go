@@ -83,8 +83,8 @@ func invoke(ctx context.Context, session int, t tool.InvokableTool, c Case, nega
 	var result struct {
 		IsError bool `json:"isError"`
 		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type string  `json:"type"`
+			Text *string `json:"text"`
 		} `json:"content"`
 	}
 	if e := json.Unmarshal([]byte(raw), &result); e != nil {
@@ -92,12 +92,12 @@ func invoke(ctx context.Context, session int, t tool.InvokableTool, c Case, nega
 		r.Outcomes = append(r.Outcomes, o)
 		return errors.New(o.Error)
 	}
-	if result.IsError || len(result.Content) != 1 || result.Content[0].Type != "text" {
+	if result.IsError || len(result.Content) != 1 || result.Content[0].Type != "text" || result.Content[0].Text == nil {
 		o.Error = fmt.Sprintf("%s: invalid result shape", c.Label)
 		r.Outcomes = append(r.Outcomes, o)
 		return errors.New(o.Error)
 	}
-	o.Text = result.Content[0].Text
+	o.Text = *result.Content[0].Text
 	if o.Text != c.Expected {
 		o.Error = fmt.Sprintf("%s: reference mismatch", c.Label)
 	}
