@@ -12,10 +12,10 @@ The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, B
 
 ## Download and discovery
 
-The current standalone release is **0.1.8**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry entry and experimental MCPB bundle remain pinned to **0.1.6**. Each recorded client replay states its own pinned server version; the Glama line records its 0.1.1 inspection.
+The current standalone release is **0.1.8**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry entry and experimental MCPB bundle remain pinned to **0.1.6**. Each recorded client replay states its own pinned server version. Glama deployment revision numbers are separate from native binary versions; see the Glama entry below.
 
 - [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.6): `io.github.h0lang/h0-mcp`, version `0.1.6`.
-- [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama built release 0.1.1 using the checksum-verified Linux x64 executable, initialized the server, and discovered all four tools.
+- [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama deployment revision **0.1.6** packages the checksum-verified native **0.1.8** Linux x64 executable. The 2026-12-06 build initialized native version 0.1.8 and discovered all four tools. The H0 maintainer also checked two hosted tool calls through Glama Inspector; see the [recorded observations](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-glama-native018-validation-2026-12-06.json) and [browser check](#browser-tool-check-with-glama). These are maintainer checks, not external adoption.
 - [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-linux-x64): 51,729 bytes, SHA-256 `71e4899573a31ff1a8680c546a2ca6fec4e7ef853c2e1c13e286ffbc5de2ede9`.
 - [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-windows-x64.exe): 53,248 bytes, SHA-256 `1bbe0b4ed654054534f65154d98b41fe4da528f25b4785c833b133cd14cc6886`.
 - [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-x64.mcpb): 31,909 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `56b48b931fe4816bbc305b9cdb288450a1f4e994fb76e94372df86618a344203`.
@@ -133,6 +133,17 @@ if ((Get-FileHash .\h0-mcp-windows-x64.exe -Algorithm SHA256).Hash -ne $expected
 ```
 
 The Windows checksum is pinned to this release. The release also publishes [SHA256SUMS.txt](https://github.com/h0lang/h0-mcp/releases/download/v0.1.1/SHA256SUMS.txt) for both executables.
+
+## Browser tool check with Glama
+
+The hosted route uses Glama's sandbox and proxy, separately from the native executable. It requires no local H0 installation and does not use model chat. The H0 maintainer verified this path on 2026-12-06.
+
+1. Open the [Glama Base64 tool page](https://glama.ai/mcp/servers/h0lang/h0-mcp/tools/h0_base64). Choose **Try in Browser**, then **Start Inspector**. Sign in if prompted.
+2. In **Tools (4)**, select `h0_base64`, enter `H0!` in `input`, and choose **Execute**. The result is `SDAh`.
+3. Select `h0_sha256`, enter that `SDAh` result in `input`, and choose **Execute**. Expect `91f0770bac659f829857647edd36cfabe2c4f193b50eb4390e16ad3eb646ddb2`.
+4. Choose **Disconnect** when finished. Glama manages the sandbox server's lifetime; persistent hosting is a separate option.
+
+Use the sample text for this check. The Inspector displays the proxy's Streamable HTTP connection; the native server communicates with that proxy over stdio. The recorded path verified discovery and these two explicit calls, without evaluating model behavior or production availability.
 
 ## First use and setup help
 
