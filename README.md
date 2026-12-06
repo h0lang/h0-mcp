@@ -182,6 +182,7 @@ Choose a client example for its recorded environment. These are H0-owned tests, 
 | LangChain (Python) | Windows x64 adapter/tool calls, no model | [LangChain guide](examples/langchain/README.md) |
 | Go MCP SDK | Windows x64 SDK calls and child-process checks, no model | [Go SDK guide](examples/go-sdk/README.md) |
 | LangChain.js | Windows x64 converted-tool calls, no model | [LangChain.js guide](examples/langchain-js/README.md) |
+| LangChain4j | Windows x64 native 0.1.11, 35 reference/error/recovery outcomes across two sessions; Java 17 and 21, no model | [LangChain4j guide](examples/langchain4j/README.md) |
 | Pydantic AI | Windows x64 toolset calls, no model; separate Linux x64 companion | [Windows guide](examples/pydantic-ai/README.md) and [Linux scope](examples/pydantic-ai/LINUX.md) |
 | Vercel AI SDK | Windows x64 converted-tool calls, no model | [Vercel AI SDK guide](examples/vercel-ai-sdk/README.md) |
 | LlamaIndex | Windows x64 FunctionTool calls, no model | [LlamaIndex guide](examples/llamaindex/README.md) |
