@@ -157,7 +157,76 @@ def check_cabi_width_syntax(binary):
     print("ALL 28 INVALID WIDTH LISTS, 11 C ABI REFERENCES AND 39 RECOVERY PINGS PASSED!")
 
 
-def main(binary, expected_version="0.1.10"):
+def check_base64_decode(binary):
+    """Strict text decoding, full encoder-cap round trips, and same-session recovery."""
+    import base64
+    texts = ["", "f", "fo", "foo", "H0!", "line1\nline2\r\t", 'quote" slash\\',
+             "한글🙂", "\ufeffBOM", "\0", "\x00\x01\x02\b\f\n\r\t\x1f",
+             "A" * 16384, "😀" * 4096]
+    messages, expected = [], []
+    valid_count = error_count = 0
+    def call(tool, args, value=None, error=None):
+        nonlocal valid_count, error_count
+        identifier = 6000 + len(messages)
+        messages.append({"jsonrpc":"2.0", "id":identifier, "method":"tools/call",
+                         "params":{"name":tool, "arguments":args}})
+        expected.append((identifier, value, error))
+        if error is None: valid_count += 1
+        else: error_count += 1
+        messages.append({"jsonrpc":"2.0", "id":identifier+1, "method":"ping"})
+        expected.append((identifier+1, None, None))
+    for text in texts:
+        encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        assert len(encoded) <= 21848 and base64.b64decode(encoded, validate=True).decode("utf-8") == text
+        call("h0_base64", {"input":text}, encoded)
+        call("h0_base64_decode", {"input":encoded}, text)
+    # Encoding this raw text would exceed the unchanged 64 KiB JSON input frame.
+    # Its compact Base64 input still fits and exercises the larger decode response.
+    call("h0_base64_decode", {"input":base64.b64encode(b"\0" * 16384).decode("ascii")}, "\0" * 16384)
+    invalid_base64 = ["A", "AA", "AAA", "Zg", "Zg=", "Zg===", "=Zg=", "Z=g=",
+                      "Zm9v=", "Zm9v====", "Zh==", "Zm9=", "====", "A===",
+                      "Zg==\n", " Zg==", "Zg== ", "Z g==", "Zg==\t", "Zg==\0",
+                      "_w==", "-w==", "éA==", "💡", "AAAA===="]
+    for text in invalid_base64:
+        try:
+            decoded = base64.b64decode(text.encode("utf-8"), validate=True)
+            assert base64.b64encode(decoded).decode("ascii") != text, text
+        except ValueError:
+            pass
+        call("h0_base64_decode", {"input":text}, error="Expected canonical standard Base64")
+    invalid_utf8 = [b"\xff", b"\x80", b"\xc0\x80", b"\xe0\x80\x80", b"\xed\xa0\x80",
+                    b"\xf4\x90\x80\x80", b"\xf0\x80\x80\x80", b"\xe2\x82", b"a\xffb"]
+    for raw in invalid_utf8:
+        try:raw.decode("utf-8")
+        except UnicodeDecodeError:pass
+        else:raise AssertionError("Invalid UTF-8 fixture is actually valid")
+        call("h0_base64_decode", {"input":base64.b64encode(raw).decode("ascii")}, error="Decoded bytes must be valid UTF-8")
+    for value in [{}, {"input":None}, {"input":23}, {"input":True}, {"input":[]}, {"input":{}}]:
+        call("h0_base64_decode", value, error="Missing input" if not value else "Expected input string")
+    call("h0_base64_decode", {"input":"A" * 21849}, error="Input exceeds 21848 UTF-8 bytes")
+    call("h0_base64_decode", {"input":"😀" * 5463}, error="Input exceeds 21848 UTF-8 bytes")
+    for raw in [b"A" * 16385, b"A" * 16386]:
+        encoded = base64.b64encode(raw).decode("ascii")
+        assert len(encoded) == 21848
+        call("h0_base64_decode", {"input":encoded}, error="Decoded input exceeds 16384 bytes")
+    responses = utf8_session(binary, messages)
+    assert len(responses) == len(expected)
+    for response, (identifier, value, error) in zip(responses, expected):
+        assert response["id"] == identifier
+        if error is not None:
+            assert response.get("error") == {"code":-32602,"message":error} and "result" not in response, response
+        elif value is None:
+            assert response.get("result") == {} and "error" not in response, response
+        else:
+            assert "error" not in response
+            assert response["result"]["content"] == [{"type":"text","text":value}]
+    assert valid_count == 27 and error_count == 44 and len(responses) == 142
+    print("ALL 26 BASE64 ROUND-TRIP REFERENCES, 1 LARGE DECODE RESPONSE, 44 DECODE REJECTIONS AND 71 RECOVERY PINGS PASSED!")
+
+
+
+
+def main(binary, expected_version="0.1.11"):
     responses = session(binary, [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2024-11-05", "capabilities": {},
@@ -183,6 +252,12 @@ def main(binary, expected_version="0.1.10"):
     assert fields["type"] == "string" and "64" in fields["description"] and "256" in fields["description"]
     assert "UTF-8" in fields["description"] and fields["examples"] == ["1,4,8,8", "8"]
     assert "Space, tab, line feed and carriage return" in fields["description"]
+    if tuple(map(int, expected_version.split("."))) >= (0, 1, 11):
+        decoder = next(t for t in tools if t["name"] == "h0_base64_decode")
+        assert "canonical" in decoder["description"] and "UTF-8" in decoder["description"]
+        assert decoder["inputSchema"]["required"] == ["input"]
+        assert "21848" in decoder["inputSchema"]["properties"]["input"]["description"]
+        check_base64_decode(binary)
     check_cabi_field_limits(binary)
     check_cabi_width_syntax(binary)
     check_jsonrpc_envelopes(binary)
@@ -247,6 +322,6 @@ def main(binary, expected_version="0.1.10"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", nargs="?", default="./h0-mcp")
-    parser.add_argument("--expected-version", choices=("0.1.7", "0.1.8", "0.1.9", "0.1.10"), default="0.1.10")
+    parser.add_argument("--expected-version", choices=("0.1.7", "0.1.8", "0.1.9", "0.1.10", "0.1.11"), default="0.1.11")
     options = parser.parse_args()
     main(options.binary, options.expected_version)

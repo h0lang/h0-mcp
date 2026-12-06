@@ -302,8 +302,10 @@ def main(binary):
     server_version = tuple(map(int, version.split(".")))
     assert responses[1]["result"] == {}
     tools = responses[2]["result"]["tools"]
-    assert len(tools) == len(calls)
-    assert {tool["name"] for tool in tools} == {name for name, _ in calls}
+    expected_names = {name for name, _ in calls}
+    if server_version >= (0, 1, 11): expected_names.add("h0_base64_decode")
+    assert len(tools) == len(expected_names)
+    assert {tool["name"] for tool in tools} == expected_names
     assert responses[3]["result"]["content"][0]["text"] == hashlib.sha256(b"H0").hexdigest()
     assert responses[4]["result"]["content"][0]["text"] == "SDAh"
     merkle = responses[5]["result"]["content"][0]["text"]

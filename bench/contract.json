@@ -1,6 +1,6 @@
 {
   "scope": "Defined benchmark workload and selected argument controls, not a complete equivalent MCP implementation.",
-  "native_version": "0.1.10",
+  "native_version": "0.1.11",
   "protocol_version": "2024-11-05",
   "initialize_result": {
     "protocolVersion": "2024-11-05",
@@ -9,7 +9,7 @@
     },
     "serverInfo": {
       "name": "h0-mcp",
-      "version": "0.1.10"
+      "version": "0.1.11"
     }
   },
   "tools": [
@@ -41,6 +41,27 @@
               "",
               "H0!",
               "line1\nline2\n"
+            ]
+          }
+        },
+        "required": [
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "h0_base64_decode",
+      "description": "Decode canonical standard Base64 (+/ alphabet with required = padding) into UTF-8 text. Returns one text content block, preserving NUL, BOM and newline characters; empty input returns empty text. Rejects whitespace, URL-safe spelling, nonzero pad bits, invalid UTF-8 and decoded data over 16384 bytes. Computes locally without network calls or credentials.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "Canonical standard Base64 text, at most 21848 UTF-8 bytes. Required padding must be present and canonical. The decoded text is limited to 16384 UTF-8 bytes. Empty text is valid.",
+            "examples": [
+              "",
+              "SDAh",
+              "Zg=="
             ]
           }
         },
@@ -89,7 +110,8 @@
     "h0_sha256": 32768,
     "h0_base64": 16384,
     "h0_merkle_root": 32768,
-    "h0_cabi_layout": 256
+    "h0_cabi_layout": 256,
+    "h0_base64_decode": 21848
   },
   "CABI_max_fields": 64,
   "frame_bytes_before_LF": 65536,

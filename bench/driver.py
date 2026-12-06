@@ -93,6 +93,7 @@ def fixtures(contract, source):
     for value in ["", "H0!", "한글🙂", "line1\nline2\n"]:
         positive("h0_sha256", {"input": value}, hashlib.sha256(value.encode()).hexdigest())
         positive("h0_base64", {"input": value}, base64.b64encode(value.encode()).decode("ascii"))
+        positive("h0_base64_decode", {"input": base64.b64encode(value.encode()).decode("ascii")}, value)
     for vector in contract["known_answers"]["Merkle"]:
         positive("h0_merkle_root", {"source": vector["source"]}, vector["result"])
     positive("h0_merkle_root", {"source": source}, oracle_merkle(source))
@@ -105,6 +106,10 @@ def fixtures(contract, source):
     negative("h0_cabi_layout", {"fields": "1" * 257}, "Fields exceeds 256 UTF-8 bytes")
     negative("h0_sha256", {"input": "x" * 32769}, "Input exceeds 32768 UTF-8 bytes")
     negative("h0_base64", {"input": "x" * 16385}, "Input exceeds 16384 UTF-8 bytes")
+    negative("h0_base64_decode", {"input": "Zh=="}, "Expected canonical standard Base64")
+    negative("h0_base64_decode", {"input": "/w=="}, "Decoded bytes must be valid UTF-8")
+    negative("h0_base64_decode", {"input": "A" * 21849}, "Input exceeds 21848 UTF-8 bytes")
+    negative("h0_base64_decode", {"input": "A" * 21848}, "Decoded input exceeds 16384 bytes")
     negative("h0_merkle_root", {"source": "x" * 32769}, "Source exceeds 32768 UTF-8 bytes")
     negative("h0_sha256", {"input": 0}, "Expected input string")
     return {"cold": (encoded(cold), expected, 9), "burst": (encoded(burst), burst_expected, 500),
