@@ -88,15 +88,22 @@ func invoke(ctx context.Context, session int, t tool.InvokableTool, c Case, nega
 		} `json:"content"`
 	}
 	if e := json.Unmarshal([]byte(raw), &result); e != nil {
-		return e
+		o.Error = fmt.Sprintf("%s: decode adapter result: %v", c.Label, e)
+		r.Outcomes = append(r.Outcomes, o)
+		return errors.New(o.Error)
 	}
 	if result.IsError || len(result.Content) != 1 || result.Content[0].Type != "text" {
-		return fmt.Errorf("%s: invalid result shape", c.Label)
+		o.Error = fmt.Sprintf("%s: invalid result shape", c.Label)
+		r.Outcomes = append(r.Outcomes, o)
+		return errors.New(o.Error)
 	}
 	o.Text = result.Content[0].Text
-	r.Outcomes = append(r.Outcomes, o)
 	if o.Text != c.Expected {
-		return fmt.Errorf("%s: reference mismatch", c.Label)
+		o.Error = fmt.Sprintf("%s: reference mismatch", c.Label)
+	}
+	r.Outcomes = append(r.Outcomes, o)
+	if o.Error != "" {
+		return errors.New(o.Error)
 	}
 	return nil
 }
