@@ -37,15 +37,27 @@ def check_token_rich_frames(binary):
         assert json.loads(frame) == message, "Serialized frame is not the intended valid JSON"
         frames.extend([frame, json.dumps({"jsonrpc": "2.0", "id": identifier + 1,
                                          "method": "ping"}).encode("utf-8")])
-        expected.extend([identifier, identifier + 1])
+        expected.extend([{"jsonrpc": "2.0", "id": value, "result": {}}
+                         for value in (identifier, identifier + 1)])
+    # Tiny documents stress minimum allocation; truncated documents must recover.
+    for index, frame in enumerate((b"0", b"{}", b"[]", b"{", b"[", b'"', b"-", b"true")):
+        identifier = 4100 + index
+        valid = frame in (b"0", b"{}", b"[]", b"true")
+        code = -32600 if valid else -32700
+        message = "Invalid Request" if valid else "Parse error"
+        frames.extend([frame, json.dumps({"jsonrpc": "2.0", "id": identifier,
+                                         "method": "ping"}).encode("utf-8")])
+        expected.extend([{"jsonrpc": "2.0", "id": None,
+                          "error": {"code": code, "message": message}},
+                         {"jsonrpc": "2.0", "id": identifier, "result": {}}])
     result = subprocess.run([str(Path(binary).resolve())], input=b"\n".join(frames) + b"\n",
                             capture_output=True, timeout=20, check=True,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert not result.stderr, result.stderr
     responses = [json.loads(line) for line in result.stdout.splitlines()]
-    assert responses == [{"jsonrpc": "2.0", "id": identifier, "result": {}}
-                         for identifier in expected], responses
-    print("ALL 3 TOKEN-RICH VALID FRAMES AND 3 RECOVERY PINGS PASSED!")
+    assert len(frames) == len(expected) == 22
+    assert responses == expected, responses
+    print("ALL 3 TOKEN-RICH FRAMES, 8 TINY DOCUMENTS AND 11 RECOVERY PINGS PASSED!")
 
 
 def check_argument_text_encodings(binary):
