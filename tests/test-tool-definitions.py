@@ -221,6 +221,20 @@ def check_base64_decode(binary):
             assert "error" not in response
             assert response["result"]["content"] == [{"type":"text","text":value}], (identifier, len(value), repr(value[:80]), repr(response["result"]["content"])[:500])
     assert valid_count == 27 and error_count == 44 and len(responses) == 142
+    exact_messages = []
+    for index, name in enumerate(["h0_base64_extra", "h0_base64_decode_extra", "h0_base64_decod"]):
+        exact_messages.extend([
+            {"jsonrpc":"2.0", "id":8000+2*index, "method":"tools/call", "params":{"name":name, "arguments":{"input":"Zg=="}}},
+            {"jsonrpc":"2.0", "id":8001+2*index, "method":"ping"}])
+    exact_responses = utf8_session(binary, exact_messages)
+    assert len(exact_responses) == 6
+    for index, response in enumerate(exact_responses):
+        assert response["id"] == 8000+index
+        if index % 2 == 0:
+            assert response.get("error") == {"code":-32602,"message":"Unknown tool"} and "result" not in response
+        else:
+            assert response.get("result") == {} and "error" not in response
+    print("ALL 3 EXACT TOOL-NAME REJECTIONS AND 3 RECOVERY PINGS PASSED!")
     print("ALL 26 BASE64 ROUND-TRIP REFERENCES, 1 LARGE DECODE RESPONSE, 44 DECODE REJECTIONS AND 71 RECOVERY PINGS PASSED!")
 
 
