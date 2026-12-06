@@ -219,7 +219,7 @@ def check_base64_decode(binary):
             assert response.get("result") == {} and "error" not in response, response
         else:
             assert "error" not in response
-            assert response["result"]["content"] == [{"type":"text","text":value}]
+            assert response["result"]["content"] == [{"type":"text","text":value}], (identifier, len(value), repr(value[:80]), repr(response["result"]["content"])[:500])
     assert valid_count == 27 and error_count == 44 and len(responses) == 142
     print("ALL 26 BASE64 ROUND-TRIP REFERENCES, 1 LARGE DECODE RESPONSE, 44 DECODE REJECTIONS AND 71 RECOVERY PINGS PASSED!")
 
