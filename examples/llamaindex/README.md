@@ -1,5 +1,7 @@
 # H0 Native Tools through LlamaIndex McpToolSpec
 
+This page preserves the historical native 0.1.1 fixture. For a separate, measured native 0.1.11 replay with five-tool discovery and 72 FunctionTool comparisons including Base64 decoding, see [the current-version replay](CURRENT.md). The historical files and verifiers below remain pinned.
+
 This model-free Windows x64 fixture converts H0's four released MCP tools into real LlamaIndex FunctionTool objects and invokes Base64 and SHA-256 through FunctionTool.acall. It uses McpToolSpec 0.7.0, llama-index-core 0.14.26 and MCP Python SDK 2.3.0 on Python 3.12.14. Client SDK dependencies are separate from the 49,152-byte native server.
 
 ## Measured scope
