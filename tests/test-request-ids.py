@@ -63,6 +63,7 @@ def check_long_id_frames(binary):
     assert not result.stderr, result.stderr
     lines = result.stdout.splitlines()
     assert len(lines) == len(checks), (len(lines), len(checks))
+    server_version = None
     for line, (token, outcome) in zip(lines, checks):
         assert line.startswith(b'{"jsonrpc":"2.0","id":' + token + b","), line[:200]
         response = json.loads(line)
@@ -71,9 +72,13 @@ def check_long_id_frames(binary):
             assert response == {"jsonrpc": "2.0", "id": json.loads(token), "result": {}}, response
         elif outcome == "initialize":
             assert response["result"]["serverInfo"]["name"] == "h0-mcp", response
+            server_version = tuple(map(int, response["result"]["serverInfo"]["version"].split(".")))
         elif outcome == "tools":
-            assert {tool["name"] for tool in response["result"]["tools"]} == {
-                "h0_sha256", "h0_base64", "h0_merkle_root", "h0_cabi_layout"}, response
+            assert server_version is not None
+            expected_names = {"h0_sha256", "h0_base64", "h0_merkle_root", "h0_cabi_layout"}
+            if server_version >= (0, 1, 11): expected_names.add("h0_base64_decode")
+            tools = response["result"]["tools"]
+            assert len(tools) == len(expected_names) and {tool["name"] for tool in tools} == expected_names, response
         else:
             code = {"method_error": -32601, "tool_error": -32602, "frame_error": -32600}[outcome]
             assert type(response["error"]["code"]) is int and response["error"]["code"] == code, response
