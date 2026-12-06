@@ -8,18 +8,18 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![h0-mcp score on Glama](https://glama.ai/mcp/servers/h0lang/h0-mcp/badges/score.svg)](https://glama.ai/mcp/servers/h0lang/h0-mcp)
 
-The server implements JSON-RPC 2.0 over stdio. Released 0.1.10 exposes SHA-256, Base64 encoding, H0-source Merkle roots and C ABI layout. Source builds for the next 0.1.11 release also expose `h0_base64_decode` for canonical Base64 to UTF-8 text; current 0.1.10 downloads do not include it.
+The server implements JSON-RPC 2.0 over stdio. Released **0.1.11** exposes five tools: SHA-256, Base64 encoding, Base64 to UTF-8 decoding, H0-source Merkle roots and C ABI layout.
 
 ## Download and discovery
 
-The current standalone release is **0.1.10**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry entry and experimental MCPB bundle remain pinned to **0.1.6**. Each recorded client replay states its own pinned server version. Glama deployment revision numbers are separate from native binary versions; see the Glama entry below.
+The current standalone release is **0.1.11**. Scoop, Homebrew, Docker and the recorded Glama runtime remain on native **0.1.10**, with four tools; use the direct 0.1.11 download for `h0_base64_decode`. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry entry and experimental MCPB bundle remain pinned to **0.1.6**. Each recorded client replay states its own pinned server version. Glama deployment revision numbers are separate from native binary versions; see the Glama entry below.
 
 - [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.6): `io.github.h0lang/h0-mcp`, version `0.1.6`.
 - [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama deployment revision **0.1.7** packages checksum-verified native **0.1.10** Linux x64. Its 2026-12-06 build initialized version 0.1.10 and discovered all four tools; see the [build observations](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-glama-native0110-build-validation-2026-12-06.json). The earlier [0.1.8 Inspector check](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-glama-native018-validation-2026-12-06.json) recorded two hosted computations. Those computations were not repeated on the new deployment. These are maintainer checks, not external adoption. The [browser check](#browser-tool-check-with-glama) explains how to try the tools.
-- [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-x64): 51,924 bytes, SHA-256 `bd668b277abb2ad2dc3ba8f2c6e4dffa302e1cc9d0b1a55fcf5f92169c28560e`.
-- [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-windows-x64.exe): 53,248 bytes, SHA-256 `a6a08644b76239098cd4502c644f778df7c45040bdb903b522c066f75c629f59`.
+- [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-linux-x64): 58,723 bytes, SHA-256 `ccda9deebde49467242b9c8b5a4ba4dc5322d0867ffe05566dcb0262711ad8df`.
+- [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-windows-x64.exe): 59,904 bytes, SHA-256 `17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232`.
 - [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-x64.mcpb): 31,909 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `56b48b931fe4816bbc305b9cdb288450a1f4e994fb76e94372df86618a344203`.
-- [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/SHA256SUMS.txt).
+- [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/SHA256SUMS.txt).
 - [Linux amd64 image archive, native 0.1.10](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-amd64-image.tar.gz): 20,097 bytes compressed; [image checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-image-SHA256SUMS.txt). Docker and a Linux amd64-capable host are separate dependencies.
 
 The 0.1.6 bundle manifest passed the official schema, and both extracted executable byte sequences match the verified native release assets. Native release CI passed protocol/frame and current definition tests on Windows and Linux, including three token-rich valid JSON frames and three recovery pings. The official Registry latest entry and public bundle hash were verified. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
@@ -59,18 +59,21 @@ For correctness checks without timing or C compilation, use `python -I -B bench/
 
 - `h0_sha256` — native SHA-256 hex digest of UTF-8 text
 - `h0_base64` — native Base64 encoding
+- `h0_base64_decode` — canonical standard Base64 to UTF-8 text, available in native 0.1.11
 - `h0_merkle_root` — content-addressed SHA-256 Merkle root & section count of any H0 Tape source
 - `h0_cabi_layout` — cross-platform C ABI struct size & field offsets (e.g. `"1,4,8,8"` → `size=24 offsets=[0,4,8,16]`)
 
-## Source-only Base64 decoding (next 0.1.11 release)
+## Base64 decoding (native 0.1.11)
 
 `h0_base64_decode` accepts one required string, `input`, containing canonical standard Base64 with the `+/` alphabet and required `=` padding. It returns decoded UTF-8 text as one text content block. Empty text, NUL, BOM and newline characters are preserved. Input is limited to 21,848 UTF-8 bytes and decoded text to 16,384 bytes, so the full existing encoder limit can round-trip. The complete JSON request line remains limited to 64 KiB.
 
 Whitespace, URL-safe spelling, missing/extra padding, nonzero unused padding bits, invalid UTF-8 and oversized input are rejected with `-32602`; a following request can use the same stdio session. This is a text decoder, not a binary-file decoder. Binary data that is not valid UTF-8 must remain encoded. Decoded bytes are never executed or interpreted as commands.
 
-For the worst case of 16,384 decoded control bytes, this tool uses a bounded 128 KiB JSON-quoting buffer. JSON escaping can produce a response larger than the input frame limit. The original four tools retain their 64 KiB quoting buffer; parser scratch, dispatch lookup and input frame bounds are unchanged. These buffer sizes are not total process-memory measurements. Current published binaries and recorded client replays retain their stated release versions.
+For the worst case of 16,384 decoded control bytes, this tool uses a bounded 128 KiB JSON-quoting buffer. JSON escaping can produce a response larger than the input frame limit. The original four tools retain their 64 KiB quoting buffer; parser scratch, dispatch lookup and input frame bounds are unchanged. These buffer sizes are not total process-memory measurements. Recorded client replays and other distribution channels retain their stated release versions.
 
 ## Current standalone release
+
+Version 0.1.11 adds `h0_base64_decode` and exact tool-name matching, so encoding and decoding can share a session without the encoder intercepting decoder requests. The [source change](https://github.com/h0lang/h0-mcp/pull/88) and [0.1.11 native release CI](https://github.com/h0lang/h0-mcp/actions/runs/47604552701) check 13 encode/decode pairs, one large decode-only result, 44 rejections and 71 recovery pings (142 responses), plus three exact-name rejections and three recovery pings. Both public downloads match the tested CI artifacts; the downloaded Windows executable also passed the protocol, tool-definition and request-ID suites. See the [0.1.11 release](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.11).
 
 Version 0.1.10 fixes valid unknown method names that exceed the 64-byte dispatch lookup buffer: requests return `-32601 Method not found` and valid notifications remain silent. Non-string method values, malformed JSON and invalid MCP params retain their rejection behavior. The buffer and 64 KiB frame limit are unchanged. The [source fix](https://github.com/h0lang/h0-mcp/pull/83) and [0.1.10 native release CI](https://github.com/h0lang/h0-mcp/actions/runs/47596441958) cover 56 regression frames with 48 exact expected responses, including eight silent notifications and 28 recovery pings. Both public downloads match the tested CI artifacts; the public Windows executable also passed the protocol, tool-definition and request-ID suites after download. See the [0.1.10 release](https://github.com/h0lang/h0-mcp/releases/tag/v0.1.10).
 
@@ -83,8 +86,8 @@ The request-ID fix introduced in 0.1.7 is retained: it echoes complete supported
 Linux x64:
 
 ```sh
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-x64 &&
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/SHA256SUMS.txt &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-linux-x64 &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/SHA256SUMS.txt &&
 sha256sum --ignore-missing -c SHA256SUMS.txt &&
 chmod +x h0-mcp-linux-x64
 ```
@@ -94,16 +97,16 @@ Windows x64, using PowerShell 7:
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    Invoke-WebRequest 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-windows-x64.exe' -OutFile 'h0-mcp-windows-x64.exe'
-    $expectedSha256 = 'a6a08644b76239098cd4502c644f778df7c45040bdb903b522c066f75c629f59'
+    Invoke-WebRequest 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-windows-x64.exe' -OutFile 'h0-mcp-windows-x64.exe'
+    $expectedSha256 = '17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232'
     if ((Get-FileHash -LiteralPath '.\h0-mcp-windows-x64.exe' -Algorithm SHA256).Hash -ne $expectedSha256) {
-        throw 'H0 MCP 0.1.10 checksum mismatch'
+        throw 'H0 MCP 0.1.11 checksum mismatch'
     }
-    Write-Output 'H0 MCP 0.1.10 checksum verified'
+    Write-Output 'H0 MCP 0.1.11 checksum verified'
 }
 ```
 
-Use the verified executable's absolute path as your client's stdio command. Client configuration and runtimes remain separate from this native binary. The published benchmark table above retains its previously recorded values; it has not been refreshed for 0.1.10.
+Use the verified executable's absolute path as your client's stdio command. Client configuration and runtimes remain separate from this native binary. The published benchmark table above retains its previously recorded values; it has not been refreshed for 0.1.11.
 
 ### Current Linux amd64 image archive
 
@@ -121,7 +124,7 @@ The [main image producer CI run](https://github.com/h0lang/h0-mcp/actions/runs/4
 
 ## Install a released executable
 
-The commands in this section retain v0.1.1 for the version-pinned client replay guides. For v0.1.10, use [current release installation](#current-standalone-release).
+The commands in this section retain v0.1.1 for the version-pinned client replay guides. For v0.1.11, use [current release installation](#current-standalone-release).
 
 Choose the commands for your operating system and run them in a directory where you want to keep the server. The released executables require x64 Windows or Linux; macOS and ARM are not supported by these downloads.
 
@@ -303,7 +306,7 @@ For clients using the `mcpServers` JSON format, set an absolute path to the exec
 }
 ```
 
-On Windows, use a JSON-escaped path such as `"D:\\Tools\\h0-mcp\\h0-mcp-windows-x64.exe"`. Clients with another configuration format need the same executable path as their stdio server command. After connecting, check that the client lists the four tools documented above. Desktop-client installation has not yet been verified.
+On Windows, use a JSON-escaped path such as `"D:\\Tools\\h0-mcp\\h0-mcp-windows-x64.exe"`. Clients with another configuration format need the same executable path as their stdio server command. After connecting to native 0.1.11, check that the client lists the five tools documented above. Older pinned releases and client replays expose their recorded four-tool set. Desktop-client installation has not yet been verified.
 
 ## Build from source
 
@@ -344,13 +347,15 @@ The process reads MCP JSON-RPC messages on stdin and writes responses to stdout.
 
 ## Contributing
 
-Build the native executable, then run the shared protocol suite from the repository root:
+Build the native executable, then run the protocol, tool-definition and request-ID suites from the repository root:
 
 ```sh
 python -B tests/test-protocol.py /absolute/path/to/h0-mcp
+python -B tests/test-tool-definitions.py /absolute/path/to/h0-mcp
+python -B tests/test-request-ids.py /absolute/path/to/h0-mcp
 ```
 
-On Windows, pass the path to `h0-mcp.exe`. Python 3 is a contributor test dependency; the released server executable does not require it. The suite covers all four tools, notification silence, unknown methods, invalid IDs, oversized frames and recovery. The source server uses a fixed 1 MiB JSON token scratch buffer for its inclusive 64 KiB request-frame limit; this is scratch storage, not a total process-memory bound. Valid token-rich requests, including an exactly 65,536-byte frame, are checked with same-session recovery pings.
+On Windows, pass the path to `h0-mcp.exe`. Python 3 is a contributor test dependency; the released server executable does not require it. The shared protocol suite covers the four original tool computations and five-tool discovery on native 0.1.11, notification silence, unknown methods, invalid IDs, oversized frames and recovery. The tool-definition suite adds the Base64 decoder references, rejections and exact-name checks; the request-ID suite checks raw ID echo and frame boundaries. Use `--expected-version 0.1.10` with the tool-definition script only when intentionally checking that historical four-tool binary. The source server uses a fixed 1 MiB JSON token scratch buffer for its inclusive 64 KiB request-frame limit; this is scratch storage, not a total process-memory bound. Valid token-rich requests, including an exactly 65,536-byte frame, are checked with same-session recovery pings.
 
 See [AI review and automatic integration](.github/AI_REVIEW.md) for the native checks, independent merge-snapshot validation and local-worker setup. Include a concrete reproduction and the relevant protocol test result with a contribution.
 
