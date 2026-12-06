@@ -23,11 +23,29 @@ def download(url, path, algorithm, expected):
     path.write_bytes(data)
 
 
-def run(command, cwd, env, prefix):
-    result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=240)
+def run(command, cwd, env, prefix, timeout=240):
+    try:
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        prefix.with_suffix('.stdout').write_bytes(error.stdout or b'')
+        prefix.with_suffix('.stderr').write_bytes(error.stderr or b'')
+        raise RuntimeError('Command timed out; inspect ' + str(prefix)) from error
     prefix.with_suffix('.stdout').write_bytes(result.stdout)
     prefix.with_suffix('.stderr').write_bytes(result.stderr)
     need(result.returncode == 0, 'Command failed; inspect ' + str(prefix))
+
+
+def resolve_verify_compile(command, project, env, work, manifest):
+    run(command + ['org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath',
+                   '-Dmdep.outputFile=classpath.txt'], project, env, work / 'resolve')
+    jars = (project / 'classpath.txt').read_text(encoding='utf-8').strip().split(';')
+    actual = {pathlib.Path(p).name: {'bytes': pathlib.Path(p).stat().st_size,
+              'sha256': hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()} for p in jars}
+    expected = {p['name']: {'bytes': p['bytes'], 'sha256': p['sha256']}
+                for p in json.loads(manifest.read_bytes())}
+    need(len(jars) == len(actual) and actual == expected, 'Resolved runtime classpath differs from the verified manifest')
+    run(command + ['-Dmaven.compiler.proc=none', 'compile'], project, env, work / 'build')
+    return jars
 
 
 def main():
@@ -76,14 +94,8 @@ def main():
                '-Dlibrary.jansi.path=' + str(maven / 'lib/jansi-native'),
                '-Dmaven.multiModuleProjectDirectory=' + str(project),
                'org.codehaus.plexus.classworlds.launcher.Launcher', '-B', '-ntp',
-               '-s', str(settings), '-Dmaven.repo.local=' + str(work / 'm2'), 'compile',
-               'org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath', '-Dmdep.outputFile=classpath.txt']
-    run(command, project, env, work / 'build')
-    jars = (project / 'classpath.txt').read_text(encoding='utf-8').strip().split(';')
-    actual = {pathlib.Path(p).name: {'bytes': pathlib.Path(p).stat().st_size,
-              'sha256': hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()} for p in jars}
-    expected = {p['name']: {'bytes': p['bytes'], 'sha256': p['sha256']} for p in json.loads((ROOT / 'runtime-jars.json').read_bytes())}
-    need(len(jars) == len(actual) and actual == expected, 'Resolved runtime classpath differs from the verified manifest')
+               '-s', str(settings), '-Dmaven.repo.local=' + str(work / 'm2')]
+    jars = resolve_verify_compile(command, project, env, work, ROOT / 'runtime-jars.json')
     cp = str(project / 'target/classes') + ';' + ';'.join(jars)
     result_file = work / 'results.json'
     run([str(java), '-XX:-UsePerfData', '-Djava.io.tmpdir=' + str(work / 'tmp'),
@@ -103,7 +115,7 @@ def main():
             need(row['error_type'] == 'dev.langchain4j.exception.ToolArgumentsException', 'Unexpected error mapping')
     need([r['async'] for r in report['rows'] if r['label'] == 'fresh-async-sha'] == [True], 'Async case missing')
     need(report['native_sha256'] == NATIVE_SHA256 and report['model_calls'] == 0, 'Wrong native/model metadata')
-    print(json.dumps({'passed': True, 'checks': 35, 'sessions': 2, 'runtime_jars_verified': len(actual),
+    print(json.dumps({'passed': True, 'checks': 35, 'sessions': 2, 'runtime_jars_verified': len(jars),
                       'model_calls': 0, 'results': str(result_file)}))
 
 

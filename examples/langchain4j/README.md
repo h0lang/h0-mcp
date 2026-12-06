@@ -19,11 +19,11 @@ python -B replay.py D:\replay-work\langchain4j-h0
 if ($LASTEXITCODE -ne 0) { throw 'Replay failed; inspect the retained logs' }
 ```
 
-The script downloads Apache Maven 3.9.16 from its official Apache URL and verifies the fixed SHA-512. It downloads the released H0 native executable and verifies its 59,904-byte size and SHA-256 before execution. Build dependencies come from Maven Central. After resolving the classpath, all 12 runtime JAR hashes and sizes must match `runtime-jars.json` before the replay is launched. Maven plugin dependencies are not covered by that runtime-JAR manifest. A fresh download/build requires network access separately from the stdio tool calls.
+The script downloads Apache Maven 3.9.16 from its official Apache URL and verifies the fixed SHA-512. It downloads the released H0 native executable and verifies its 59,904-byte size and SHA-256 before execution. Build dependencies come from Maven Central. The dependency-resolution goal runs first. All 12 runtime JAR hashes and sizes must match `runtime-jars.json` before project compilation. Annotation processing is disabled in both the POM and the launcher compile arguments; this example uses no processors. Maven plugin dependencies are not covered by that runtime-JAR manifest. A fresh download/build requires network access separately from the stdio tool calls.
 
 All generated artifacts, Maven cache and home, temporary files, downloaded native image and logs stay under the supplied work directory. Existing work directories are refused. The official Maven Java launcher is called directly so Maven startup scripts and their user rc files are not executed. The native executable is placed in a path containing spaces and Korean text.
 
-Inspect `results.json`, `build.stdout`, `build.stderr`, `replay.stdout` and `replay.stderr` under the work directory. Successful completion prints a JSON object with `passed: true`, 35 checks and two sessions. SLF4J's missing-provider warning is expected in the measured setup; no additional logging provider is installed.
+Inspect `results.json`, `resolve.stdout`, `resolve.stderr`, `build.stdout`, `build.stderr`, `replay.stdout` and `replay.stderr` under the work directory. Successful completion prints a JSON object with `passed: true`, 35 checks and two sessions. SLF4J's missing-provider warning is expected in the measured setup; no additional logging provider is installed.
 
 ## Sizes and limits
 
@@ -36,3 +36,5 @@ Built and validated by H0's maintainer AI with the project owner's authorization
 The existing repository native CI does not run this Java SDK replay. The recorded Java checks above are maintainer-run local verification; native CI and AI review are separate integration gates.
 
 Replay fixtures are generated under the new work directory by the reviewable standard-library `fixture_cases.py`, including the full 16,384-byte positive and 16,385-byte rejection inputs. The generated inputs and references are semantically identical to all 35 cases in the earlier static source kit; no outcome or boundary was removed.
+
+Offline launcher failure controls can be run with `python -B test_launcher_controls.py <new-controls-directory>`. A controlled resolver/compiler subprocess proves that a same-size modified JAR is rejected before compilation, while a valid manifest reaches compilation with processing disabled. A real Python subprocess timeout must preserve both partial stdout and stderr logs. These controls do not execute Maven or a modified SDK JAR; the actual SDK replay is separate. Timeout logs are retained before the launcher reports its failure.
