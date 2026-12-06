@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "tool_outcomes": 35,
+  "positive_references": 23,
+  "typed_protocol_errors": 5,
+  "same_connection_recoveries": 5,
+  "new_client_second_session_results": 2,
+  "five_tool_discoveries": 2,
+  "negotiated_protocol": "2024-11-05",
+  "model_calls": 0,
+  "native_OS_reaping_independently_inspected": false,
+  "SDK_assembly": "2.4.1+668a3f817e379f3b74353328ea75b9ac476c56eb",
+  "SDK_assembly_sha256": "5ac11a9c9712ac0fd70b88422095cade8f795969767c054789b28f28fa8f1f36",
+  "SDK_DLL_matches_official_NuGet": true,
+  "runtime": "9.0.2",
+  "native_bytes": 59904,
+  "native_sha256": "17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232",
+  "platform": "Windows 11 x64",
+  "SDK_consumer_build": true,
+  "SDK_repository_build_or_tests": false
+}
