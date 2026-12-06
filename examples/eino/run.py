@@ -1,12 +1,14 @@
 """Build the pinned consumer and replay against an existing verified native server."""
 import argparse
+from dataclasses import asdict
+import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 
 from fixture_cases import write_fixtures
+from winjob import run as run_contained
 
 
 def main():
@@ -24,7 +26,7 @@ def main():
     source = out / 'source'
     source.mkdir()
     package = Path(__file__).resolve().parent
-    for name in ['go.mod', 'go.sum', 'main.go', 'fixture_cases.py', 'verify.py']:
+    for name in ['go.mod', 'go.sum', 'main.go', 'fixture_cases.py', 'verify.py', 'winjob.py']:
         shutil.copyfile(package / name, source / name)
     write_fixtures(source / 'fixtures.json')
     temp = out / 'tmp'
@@ -38,8 +40,9 @@ def main():
 
     def call(label, command, call_env, timeout):
         with (out / (label + '.stdout.log')).open('xb') as stdout, (out / (label + '.stderr.log')).open('xb') as stderr:
-            result = subprocess.run(command, cwd=source, env=call_env, stdout=stdout, stderr=stderr, timeout=timeout)
-        if result.returncode:
+            result = run_contained(command, cwd=source, env=call_env, stdout=stdout, stderr=stderr, timeout=timeout)
+        (out / (label + '.job.json')).write_text(json.dumps(asdict(result), indent=2), encoding='utf-8')
+        if result.timed_out or result.returncode:
             raise RuntimeError(f'{label} failed with exit {result.returncode}; see retained logs in {out}')
 
     call('go-version', [str(go), 'version'], env, 20)

@@ -69,5 +69,110 @@
     },
     "runner_SHA256": "4550c25251413d2107bb39364b2014c523d11d58a91ab8969c34c16b8a2fe29d",
     "all_pinned_Go_modules_verified": true
+  },
+  "contained_runner_actual_replay": {
+    "passed": true,
+    "actual_Eino_InvokableRun_outcomes": 35,
+    "positive_references": 23,
+    "SDK_invalid_params_sentinels": 5,
+    "same_original_client_recoveries": 5,
+    "fresh_second_client_results": 2,
+    "five_tool_discoveries": 2,
+    "legacy_protocol": "2024-11-05",
+    "ordinary_close_completed": 2,
+    "native_OS_reaping_independently_inspected": false,
+    "model_calls": 0,
+    "full_agent_execution": false,
+    "fixture_sha256": "b74de8ad3c0443cab51685ac3467b5117681ff729e149a5e682906f2c860bd26",
+    "per_command_job_accounting": {
+      "build": {
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 74692,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      "download": {
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 79204,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      "go-version": {
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 56140,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      "independent-verification": {
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 43528,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      "runtime": {
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 69364,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      "verify-modules": {
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 57024,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      }
+    },
+    "timeout_regression": {
+      "passed": true,
+      "observations": [
+        {
+          "label": "ordinary-child",
+          "returncode": 0,
+          "timed_out": false,
+          "root_pid": 76648,
+          "assigned_before_resume": true,
+          "active_processes_after_cleanup": 0
+        },
+        {
+          "label": "nonzero",
+          "returncode": 7,
+          "timed_out": false,
+          "root_pid": 80680,
+          "assigned_before_resume": true,
+          "active_processes_after_cleanup": 0
+        },
+        {
+          "label": "timeout-tree",
+          "returncode": 124,
+          "timed_out": true,
+          "root_pid": 55168,
+          "assigned_before_resume": true,
+          "active_processes_after_cleanup": 0
+        },
+        {
+          "label": "missing-executable",
+          "expected_launch_error": true
+        }
+      ],
+      "timeout_tree_PIDs": [
+        55168,
+        57004,
+        74132
+      ],
+      "root_child_grandchild_started": true,
+      "timeout_job_active_processes_after_cleanup": 0,
+      "partial_stdout_and_stderr_retained": true,
+      "H0_compiler_native_or_model_calls": 0
+    },
+    "runner_SHA256": "3a934140e4927609be6af99c5a9349f70467212303b9ff71dedf96c5eee4366c",
+    "winjob_SHA256": "b33de2ba774e727846941a70542921dcd4ef1b110df91fad313568d7df059166",
+    "enclosing_workspace": true,
+    "all_exact_copied_sources_verified": true
   }
 }

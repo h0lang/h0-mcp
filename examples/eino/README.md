@@ -26,6 +26,8 @@ The Go toolchain, client modules, Python and replay executable are separate from
 
 ## Run
 
+[Download the current v2 source kit](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-Eino-MCP-0.0.9-native-Windows-replay-v2-2026-12-07.zip), or run these checked-in files.
+
 A Go 1.24.13 consumer build and replay were recorded on Windows x64 with task files on D:. Other drive locations are accepted by the runner but were not separately exercised in this recording.
 
 Choose a writable task directory. Obtain the official Go archive and native server above and verify their SHA256 checksums before use. From the kit directory, use PowerShell with the actual absolute paths on your machine:
@@ -38,7 +40,17 @@ python -B run.py --go 'D:\tools\go\bin\go.exe' --native 'D:\native tools 한글\
 
 Per-command stdout and stderr files are opened before launch so partial diagnostics remain if a command times out. Failed commands stop the runner; inspect the retained logs rather than treating the recording as a new successful run. A failed native call inside the replay is retained in observed-results.json when the ordinary Go error path completes. Abnormal termination may leave an incomplete report.
 
-Successful output names 35 independently checked outcomes. `verified-results.json` summarizes the maintainer's prior checks, not proof that a new invocation passed. The [original archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-Eino-MCP-0.0.9-native-Windows-replay-2026-12-07.zip) also contains its full recorded result; its earlier runner required D:, while this maintained example accepts another writable Windows drive. Use the newly generated `observed-results.json` and `independent-verification.stdout.log` to assess your own run.
+Successful output names 35 independently checked outcomes. `verified-results.json` summarizes the maintainer's prior checks, not proof that a new invocation passed. The [original archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-Eino-MCP-0.0.9-native-Windows-replay-2026-12-07.zip) also contains its full recorded result; its earlier runner required D: and did not include the workspace isolation or Windows Job Object corrections. Use the current source or v2 kit for those corrections. Use the newly generated `observed-results.json` and `independent-verification.stdout.log` to assess your own run.
+
+## Windows command-tree cleanup
+
+Each runner command is launched suspended, assigned to a new unnamed Windows Job Object with kill-on-close enabled, then resumed. Only standard input/output/error handles are inherited. Commands inherit no breakaway permission. On timeout, that owned job is terminated and job accounting must report zero active processes before the failure is returned. A normal parent that leaves descendants behind is also treated as failure. This covers ordinary CreateProcess descendants such as Go compiler/linker children and the native server spawned by the replay; it is not a general sandbox for processes created through other system services.
+
+Per-command `.job.json` files record the root PID, whether assignment preceded resume, timeout status and active-process count after cleanup. Partial stdout/stderr remain in the existing log files. The containment regression starts a real root, child and grandchild, times out the owned job, checks zero active processes and verifies partial logs. It also covers a normal child, a nonzero exit and a missing executable:
+
+```powershell
+python -B test_winjob.py --out 'D:\H0-replays\eino-job-regression'
+```
 
 ## Provenance
 
