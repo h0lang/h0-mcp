@@ -209,6 +209,66 @@ def check_parameter_structures(binary):
     print("ALL 41 NON-OBJECT-PARAM REJECTIONS, 41 RECOVERY PINGS AND 3 ENVELOPE CONTROLS PASSED!")
 
 
+def check_method_names(binary):
+    # Strings beyond the dispatch buffer remain valid method names.
+    methods = [("", False), ("x" * 63, False), ("x" * 64, False),
+               ("ping" + "x" * 61, False), ("x" * 4096, False),
+               ("한" * 22, False), ("x" * 65, True), ("x" * 60000, False)]
+    frames, expected = [], []
+    identifier = 6000
+
+    def encode(message, escaped=False):
+        frame = json.dumps(message, ensure_ascii=True, separators=(",", ":"))
+        if escaped:
+            literal = json.dumps(message["method"])
+            frame = frame.replace('"method":' + literal,
+                                  '"method":"' + "\\u0078" * 65 + '"')
+        assert json.loads(frame) == message
+        raw = frame.encode("utf-8")
+        assert len(raw) <= 65536
+        return raw
+
+    def recover():
+        nonlocal identifier
+        frames.append(encode({"jsonrpc": "2.0", "id": identifier, "method": "ping"}))
+        expected.append({"jsonrpc": "2.0", "id": identifier, "result": {}})
+        identifier += 1
+
+    for method, escaped in methods:
+        for mode in ("request", "notification", "invalid_params"):
+            message = {"jsonrpc": "2.0", "method": method}
+            if mode != "notification":
+                message["id"] = identifier
+            if mode == "invalid_params":
+                message["params"] = []
+            frames.append(encode(message, escaped))
+            if mode != "notification":
+                code, text = (-32601, "Method not found") if mode == "request" else (-32600, "Invalid Request")
+                expected.append({"jsonrpc": "2.0", "id": identifier,
+                                 "error": {"code": code, "message": text}})
+            identifier += 1
+            recover()
+    for method in (None, False, 65):
+        frames.append(encode({"jsonrpc": "2.0", "id": identifier, "method": method}))
+        expected.append({"jsonrpc": "2.0", "id": identifier,
+                         "error": {"code": -32600, "message": "Invalid Request"}})
+        identifier += 1
+        recover()
+    frames.append(b'{"jsonrpc":"2.0","id":9999,"method":"' + b"x" * 65)
+    expected.append({"jsonrpc": "2.0", "id": None,
+                     "error": {"code": -32700, "message": "Parse error"}})
+    recover()
+    assert len(frames) == 56 and len(expected) == 48
+    result = subprocess.run([str(Path(binary).resolve())], input=b"\n".join(frames) + b"\n",
+                            capture_output=True, timeout=20, check=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert not result.stderr, result.stderr
+    actual = [json.loads(line) for line in result.stdout.splitlines()]
+    assert actual == expected, (actual, expected)
+    print("ALL 8 UNKNOWN-METHOD CASES, 8 SILENT NOTIFICATIONS, 12 INVALID CONTROLS AND 28 RECOVERY PINGS PASSED!")
+
+
+
 def main(binary):
     messages = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -291,6 +351,10 @@ def main(binary):
     for index, response in enumerate(responses, 200):
         assert response["id"] == index and response["error"]["code"] == -32602
     print("ALL 13 BASE64 REFERENCES AND 5 INPUT REJECTIONS PASSED!")
+    if server_version >= (0, 1, 9):
+        check_method_names(binary)
+    else:
+        print("HISTORICAL BASELINE ONLY: long-method classification requires current source >= 0.1.9")
     check_argument_text_encodings(binary)
     check_wire_unicode(binary)
     if server_version >= (0, 1, 8):
