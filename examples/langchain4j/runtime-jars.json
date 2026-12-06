@@ -1,0 +1,62 @@
+[
+  {
+    "name": "langchain4j-mcp-1.24.1-beta34.jar",
+    "bytes": 273947,
+    "sha256": "db87cf382ea408cea04a4c57f2e5c19ba8288054b87db5b840b953c96ddeac1e"
+  },
+  {
+    "name": "langchain4j-1.24.1.jar",
+    "bytes": 484818,
+    "sha256": "969981ae87ea5d3201d87097a0cd33ac39ad41a4b490dd690cbbfcee6c9ec821"
+  },
+  {
+    "name": "langchain4j-core-1.24.1.jar",
+    "bytes": 901843,
+    "sha256": "e0b33b8d67e1438e6da6721c18b16b7b1a3d445d18a67c1597bdf192753dcf7d"
+  },
+  {
+    "name": "jspecify-1.0.1.jar",
+    "bytes": 3064,
+    "sha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66"
+  },
+  {
+    "name": "jackson-core-2.23.0.jar",
+    "bytes": 603520,
+    "sha256": "449798beb4c4ec26de9cc25b39ca2198036883fb905ca968cbef7136d19a25d9"
+  },
+  {
+    "name": "jackson-databind-2.23.0.jar",
+    "bytes": 1716668,
+    "sha256": "abd1edd2736c764da03fe6cb7a9de70d48dd0a198aed131604c564bff62f9cc1"
+  },
+  {
+    "name": "opennlp-tools-2.5.12.jar",
+    "bytes": 1401475,
+    "sha256": "7d901032e6e531e79fbe5010029a768869fb0e577ccbdcd80292ff9941bb2de0"
+  },
+  {
+    "name": "slf4j-api-2.0.20.jar",
+    "bytes": 70255,
+    "sha256": "7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439"
+  },
+  {
+    "name": "mutiny-zero-1.3.1.jar",
+    "bytes": 59215,
+    "sha256": "10455d395ca9e3d8256bb216672684ad9482288d331efc48db4196eba804273b"
+  },
+  {
+    "name": "jackson-annotations-2.23.jar",
+    "bytes": 84212,
+    "sha256": "e5b60c3088e0887b290ff9226394354589a1dad583743944b7f5538661056b4c"
+  },
+  {
+    "name": "langchain4j-http-client-1.24.1.jar",
+    "bytes": 45431,
+    "sha256": "0ff3a8e56b04399d6ed69dd84bcce8c4bf19def7242de78af2b6f52c8567bd2d"
+  },
+  {
+    "name": "langchain4j-http-client-jdk-1.24.1.jar",
+    "bytes": 29068,
+    "sha256": "20f96ca021d8cdc8efef116412d43d1d73c1fddf67a52922f0b0619d1e380804"
+  }
+]
