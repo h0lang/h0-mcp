@@ -89,7 +89,7 @@
         "label": "ordinary-child",
         "returncode": 0,
         "timed_out": false,
-        "root_pid": 76648,
+        "root_pid": 68348,
         "assigned_before_resume": true,
         "active_processes_after_cleanup": 0
       },
@@ -97,7 +97,7 @@
         "label": "nonzero",
         "returncode": 7,
         "timed_out": false,
-        "root_pid": 80680,
+        "root_pid": 58340,
         "assigned_before_resume": true,
         "active_processes_after_cleanup": 0
       },
@@ -105,7 +105,7 @@
         "label": "timeout-tree",
         "returncode": 124,
         "timed_out": true,
-        "root_pid": 55168,
+        "root_pid": 85756,
         "assigned_before_resume": true,
         "active_processes_after_cleanup": 0
       },
@@ -115,14 +115,18 @@
       }
     ],
     "timeout_tree_PIDs": [
-      55168,
-      57004,
-      74132
+      85756,
+      46484,
+      51300
     ],
     "root_child_grandchild_started": true,
     "timeout_job_active_processes_after_cleanup": 0,
     "partial_stdout_and_stderr_retained": true,
-    "H0_compiler_native_or_model_calls": 0
+    "H0_compiler_native_or_model_calls": 0,
+    "relative___file___input": "test_winjob.py",
+    "resolved_launch_script": "D:\\Codex\\Projects\\human-zero\\output\\h0-maintainer-outreach\\eino-qualification-20261207\\source-integration\\candidate\\examples\\eino\\test_winjob.py",
+    "actual_Python": "3.10.7",
+    "Python38_runtime_itself_tested": false
   },
   "workspace_regression": {
     "without_GOWORK_off_exit": 1,
@@ -139,7 +143,7 @@
     "main.go": "8e7e6bbb2b935e11db5b9a188a33cb3e9e31471f71bcfa10b95dfb777f905a94",
     "run.py": "da47ac91f7433092cbd995214395f5a8ebd4c6f389166a8f46715c640b1e83de",
     "winjob.py": "b33de2ba774e727846941a70542921dcd4ef1b110df91fad313568d7df059166",
-    "test_winjob.py": "fb0a88f2aa6a005ff1f4fd4c2fd9ec7caff5656a0f0c8dc43a02767449e1ba3d",
+    "test_winjob.py": "57460874a76578633b563d9123c257778bae58d065f43d50e09f81fe8d79f0c5",
     "fixture_cases.py": "9b66080202c4bf9a8058bb2160492e29b377372a12749f9022960122e81a8f27",
     "verify.py": "54852c1bf7d804611baeb91de9ea6305215442e1ab331bf99da631e27fe8689e",
     "go.mod": "7f0704a8072dcde51407a6f64d6401da1b6abc96513935b020b56f578bf35da5",

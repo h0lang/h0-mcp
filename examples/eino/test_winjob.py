@@ -10,6 +10,8 @@ import time
 
 from winjob import run
 
+SCRIPT = str(Path(__file__).resolve())
+
 
 def require(value, message):
     if not value:
@@ -20,7 +22,7 @@ def tree(role, out):
     (out / (role + '.pid')).write_text(str(os.getpid()), encoding='ascii')
     if role in ['root', 'child']:
         next_role = 'child' if role == 'root' else 'grandchild'
-        subprocess.Popen([sys.executable, '-B', __file__, '--role', next_role, '--out', str(out)])
+        subprocess.Popen([sys.executable, '-B', SCRIPT, '--role', next_role, '--out', str(out)])
     print(role + ' stdout retained', flush=True)
     print(role + ' stderr retained', file=sys.stderr, flush=True)
     time.sleep(60)
@@ -54,7 +56,7 @@ def main():
     require(r.returncode == 0 and not r.timed_out and b'123' in (out / 'ordinary-child.stdout').read_bytes(), 'Ordinary child run failed')
     r = case('nonzero', [sys.executable, '-B', '-c', 'import sys; print("out",flush=True); print("err",file=sys.stderr,flush=True); sys.exit(7)'], 20)
     require(r.returncode == 7 and not r.timed_out, 'Nonzero status not preserved')
-    r = case('timeout-tree', [sys.executable, '-B', __file__, '--role', 'root', '--out', str(out)], 6)
+    r = case('timeout-tree', [sys.executable, '-B', SCRIPT, '--role', 'root', '--out', str(out)], 6)
     require(r.timed_out and r.returncode == 124, 'Timeout did not terminate the job')
     pids = [int((out / (name + '.pid')).read_text(encoding='ascii')) for name in ['root', 'child', 'grandchild']]
     require(len(set(pids)) == 3 and r.root_pid == pids[0], 'Three-process tree did not start')
