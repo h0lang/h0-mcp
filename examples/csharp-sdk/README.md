@@ -4,11 +4,11 @@ This model-free replay uses ModelContextProtocol.Core 2.4.1 from NuGet and H0 MC
 
 The recorded platform is Windows 11 x64, .NET SDK 9.0.200 and runtime 9.0.2. The NuGet package includes a net9.0 assembly; its loaded DLL SHA256 matched the DLL inside the official package. These consumer checks do not build or test the SDK repository itself, which requires .NET SDK 10 or later.
 
-The [downloadable nine-file replay archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-CSharp-SDK-2.4.1-native-MCP-Windows-replay-v2-2026-12-06.zip) contains the same runnable source. From a repository checkout, copy this directory into a fresh D: folder before following the commands below. The source and lockfile are also directly available here for inspection.
+The [downloadable nine-file replay archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-CSharp-SDK-2.4.1-native-MCP-Windows-replay-v3-2026-12-06.zip) contains the same runnable source. From a repository checkout, copy this directory into a fresh D: folder before following the commands below. The source and lockfile are also directly available here for inspection.
 
 ## Reproduce on Windows
 
-Use a fresh writable folder on D: with `dotnet` and Python 3 available. Extract all nine files from this archive into that folder. `packages.lock.json` pins the full NuGet dependency graph, and the runner uses only the official NuGet source. .NET, NuGet dependencies and Python are client/test dependencies; they are separate from the 59,904-byte native server.
+Install the .NET 9 SDK, which includes the .NET 9 runtime, and Python 3. Use a fresh writable folder on D:. This project targets `net9.0` and launches its DLL directly, so a machine with only the .NET 10 SDK/runtime cannot run it under the default runtime roll-forward policy. The recorded SDK/runtime pairing is 9.0.200/9.0.2. Extract all nine files from this archive into that folder. `packages.lock.json` pins the full NuGet dependency graph, and the runner uses only the official NuGet source. .NET, NuGet dependencies and Python are client/test dependencies; they are separate from the 59,904-byte native server.
 
 In PowerShell, from the extracted folder:
 
