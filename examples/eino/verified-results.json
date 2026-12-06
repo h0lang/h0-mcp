@@ -1,0 +1,351 @@
+{
+  "schema_version": 1,
+  "recording": "Maintainer-owned actual Windows x64 consumer replay, not Eino endorsement or outside adoption",
+  "versions": {
+    "Eino_MCP_adapter": "v0.0.9",
+    "Eino": "v0.6.0",
+    "MCP_Go": "v0.43.0",
+    "Sonic": "v1.14.1",
+    "Go": "1.24.13",
+    "H0_native": "0.1.11"
+  },
+  "actual_adapter_replay": {
+    "passed": true,
+    "actual_Eino_InvokableRun_outcomes": 35,
+    "positive_references": 23,
+    "SDK_invalid_params_sentinels": 5,
+    "same_original_client_recoveries": 5,
+    "fresh_second_client_results": 2,
+    "five_tool_discoveries": 2,
+    "legacy_protocol": "2024-11-05",
+    "ordinary_close_completed": 2,
+    "native_OS_reaping_independently_inspected": false,
+    "model_calls": 0,
+    "full_agent_execution": false,
+    "fixture_sha256": "b74de8ad3c0443cab51685ac3467b5117681ff729e149a5e682906f2c860bd26"
+  },
+  "command_job_accounting": {
+    "build.job.json": {
+      "returncode": 0,
+      "timed_out": false,
+      "root_pid": 32108,
+      "assigned_before_resume": true,
+      "active_processes_after_cleanup": 0
+    },
+    "download.job.json": {
+      "returncode": 0,
+      "timed_out": false,
+      "root_pid": 52256,
+      "assigned_before_resume": true,
+      "active_processes_after_cleanup": 0
+    },
+    "go-version.job.json": {
+      "returncode": 0,
+      "timed_out": false,
+      "root_pid": 77884,
+      "assigned_before_resume": true,
+      "active_processes_after_cleanup": 0
+    },
+    "independent-verification.job.json": {
+      "returncode": 0,
+      "timed_out": false,
+      "root_pid": 78568,
+      "assigned_before_resume": true,
+      "active_processes_after_cleanup": 0
+    },
+    "runtime.job.json": {
+      "returncode": 0,
+      "timed_out": false,
+      "root_pid": 35312,
+      "assigned_before_resume": true,
+      "active_processes_after_cleanup": 0
+    },
+    "verify-modules.job.json": {
+      "returncode": 0,
+      "timed_out": false,
+      "root_pid": 62268,
+      "assigned_before_resume": true,
+      "active_processes_after_cleanup": 0
+    }
+  },
+  "native_path_guard_controls": [
+    {
+      "case": "extensionless-with-different-exe-sibling",
+      "exit": 1,
+      "guard_rejected_before_native_hash_and_session": true,
+      "job_active_after_cleanup": 0
+    },
+    {
+      "case": "relative-exe",
+      "exit": 1,
+      "guard_rejected_before_native_hash_and_session": true,
+      "job_active_after_cleanup": 0
+    }
+  ],
+  "Windows_job_regression": {
+    "passed": true,
+    "observations": [
+      {
+        "label": "ordinary-child",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 68348,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "nonzero",
+        "returncode": 7,
+        "timed_out": false,
+        "root_pid": 58340,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "timeout-tree",
+        "returncode": 124,
+        "timed_out": true,
+        "root_pid": 85756,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "missing-executable",
+        "expected_launch_error": true
+      }
+    ],
+    "timeout_tree_PIDs": [
+      85756,
+      46484,
+      51300
+    ],
+    "root_child_grandchild_started": true,
+    "timeout_job_active_processes_after_cleanup": 0,
+    "partial_stdout_and_stderr_retained": true,
+    "H0_compiler_native_or_model_calls": 0,
+    "relative___file___input": "test_winjob.py",
+    "resolved_launch_script": "D:\\Codex\\Projects\\human-zero\\output\\h0-maintainer-outreach\\eino-qualification-20261207\\source-integration\\candidate\\examples\\eino\\test_winjob.py",
+    "actual_Python": "3.10.7",
+    "Python38_runtime_itself_tested": false
+  },
+  "workspace_regression": {
+    "without_GOWORK_off_exit": 1,
+    "with_GOWORK_off_exit": 0,
+    "parent_workspace_is_valid_but_excludes_example_module": true,
+    "negative_control_exercised_original_go_workspace_discovery": true,
+    "H0_native_executed_in_control": false
+  },
+  "initial_Go1274_build_failed_in_Sonic_before_native_execution": true,
+  "tested_task_drive": "D:",
+  "other_writable_Windows_drives_accepted_not_separately_runtime_tested": true,
+  "concurrent_file_replacement_security_claim": false,
+  "source_sha256": {
+    "main.go": "77dfe6020ac5fa3a29007fa835d5e5140630105394d8daf3357024a6f02db4d8",
+    "run.py": "da47ac91f7433092cbd995214395f5a8ebd4c6f389166a8f46715c640b1e83de",
+    "winjob.py": "b33de2ba774e727846941a70542921dcd4ef1b110df91fad313568d7df059166",
+    "test_winjob.py": "57460874a76578633b563d9123c257778bae58d065f43d50e09f81fe8d79f0c5",
+    "fixture_cases.py": "9b66080202c4bf9a8058bb2160492e29b377372a12749f9022960122e81a8f27",
+    "verify.py": "54852c1bf7d804611baeb91de9ea6305215442e1ab331bf99da631e27fe8689e",
+    "go.mod": "7f0704a8072dcde51407a6f64d6401da1b6abc96513935b020b56f578bf35da5",
+    "go.sum": "6ed6be0ad547a64ad7c9ff3df88fe6316d34e8a91f752c81c760b8c6f490ae2c",
+    "main_test.go": "57b9266aab1bc227789c31c82799d58a4ee2c284345cc1c0c1ba7694ba0d27fe"
+  },
+  "diagnostic_retention_regression": {
+    "passed": true,
+    "actual_adapter_replay": {
+      "passed": true,
+      "actual_Eino_InvokableRun_outcomes": 35,
+      "positive_references": 23,
+      "SDK_invalid_params_sentinels": 5,
+      "same_original_client_recoveries": 5,
+      "fresh_second_client_results": 2,
+      "five_tool_discoveries": 2,
+      "legacy_protocol": "2024-11-05",
+      "ordinary_close_completed": 2,
+      "native_OS_reaping_independently_inspected": false,
+      "model_calls": 0,
+      "full_agent_execution": false,
+      "fixture_sha256": "b74de8ad3c0443cab51685ac3467b5117681ff729e149a5e682906f2c860bd26"
+    },
+    "jobs": [
+      {
+        "label": "verify-modules",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 64132,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "diagnostic-unit-tests",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 34388,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "build",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 52660,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "runtime",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 84556,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "independent-verification",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 26108,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      }
+    ],
+    "diagnostic_data_only_failure_controls": 6,
+    "diagnostic_data_only_success_control": 1,
+    "unit_controls_are_not_native_calls": true,
+    "reused_previously_verified_Go_module_and_build_cache": true,
+    "all_executed_source_bytes_exact": true,
+    "enclosing_go_workspace_disabled": true
+  },
+  "strict_text_regression": {
+    "passed": true,
+    "actual_adapter_replay": {
+      "passed": true,
+      "actual_Eino_InvokableRun_outcomes": 35,
+      "positive_references": 23,
+      "SDK_invalid_params_sentinels": 5,
+      "same_original_client_recoveries": 5,
+      "fresh_second_client_results": 2,
+      "five_tool_discoveries": 2,
+      "legacy_protocol": "2024-11-05",
+      "ordinary_close_completed": 2,
+      "native_OS_reaping_independently_inspected": false,
+      "model_calls": 0,
+      "full_agent_execution": false,
+      "fixture_sha256": "b74de8ad3c0443cab51685ac3467b5117681ff729e149a5e682906f2c860bd26"
+    },
+    "jobs": [
+      {
+        "label": "verify-modules",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 92576,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "diagnostic-unit-tests",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 9432,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "build",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 24524,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "runtime",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 54912,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "independent-verification",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 55540,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      }
+    ],
+    "diagnostic_data_only_failure_controls": 8,
+    "diagnostic_data_only_success_control": 2,
+    "unit_controls_are_not_native_calls": true,
+    "reused_previously_verified_Go_module_and_build_cache": true,
+    "all_executed_source_bytes_exact": true,
+    "enclosing_go_workspace_disabled": true
+  },
+  "explicit_empty_raw_regression": {
+    "passed": true,
+    "actual_adapter_replay": {
+      "passed": true,
+      "actual_Eino_InvokableRun_outcomes": 35,
+      "positive_references": 23,
+      "SDK_invalid_params_sentinels": 5,
+      "same_original_client_recoveries": 5,
+      "fresh_second_client_results": 2,
+      "five_tool_discoveries": 2,
+      "legacy_protocol": "2024-11-05",
+      "ordinary_close_completed": 2,
+      "native_OS_reaping_independently_inspected": false,
+      "model_calls": 0,
+      "full_agent_execution": false,
+      "fixture_sha256": "b74de8ad3c0443cab51685ac3467b5117681ff729e149a5e682906f2c860bd26"
+    },
+    "jobs": [
+      {
+        "label": "verify-modules",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 86872,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "diagnostic-unit-tests",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 45456,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "build",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 89328,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "runtime",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 38756,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      },
+      {
+        "label": "independent-verification",
+        "returncode": 0,
+        "timed_out": false,
+        "root_pid": 95228,
+        "assigned_before_resume": true,
+        "active_processes_after_cleanup": 0
+      }
+    ],
+    "diagnostic_data_only_failure_controls": 9,
+    "diagnostic_data_only_success_control": 2,
+    "unit_controls_are_not_native_calls": true,
+    "reused_previously_verified_Go_module_and_build_cache": true,
+    "all_executed_source_bytes_exact": true,
+    "enclosing_go_workspace_disabled": true
+  }
+}
