@@ -20,6 +20,8 @@ def main():
     go, native, out = args.go.resolve(), args.native.resolve(), args.out.resolve()
     if sys.platform != 'win32':
         raise ValueError('This recorded replay targets Windows x64.')
+    if native.suffix.lower() != '.exe':
+        raise ValueError('Use an explicit .exe native filename before verification and launch')
     if not go.is_file() or not native.is_file():
         raise FileNotFoundError('Both --go and --native must name existing files')
     out.mkdir(exist_ok=False)

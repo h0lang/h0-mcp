@@ -20,13 +20,15 @@ SHA256: `40b16bc8f00540a2cb02dff4de72b73e966fdd8d65f95e33d8e4080b48a2459a`
 
 Native server: https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-windows-x64.exe
 
+The native path must be absolute and end in `.exe`; the Go replay rejects another spelling before hashing or launching, avoiding Windows executable-extension fallback to an unhashed sibling.
+
 Native server size: **59,904 bytes**. SHA256: `17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232`.
 
 The Go toolchain, client modules, Python and replay executable are separate from the native server's size. Module download needs network access to the official Go proxy and checksum database; the subsequent local tool calls need no provider key or model service. Python 3 is used for fixture generation and independent verification.
 
 ## Run
 
-[Download the current v2 source kit](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-Eino-MCP-0.0.9-native-Windows-replay-v2-2026-12-07.zip), or run these checked-in files.
+Run the checked-in files for the maintained example. The older v2 archive contains workspace and Job Object corrections but predates the explicit native `.exe` filename guard.
 
 A Go 1.24.13 consumer build and replay were recorded on Windows x64 with task files on D:. Other drive locations are accepted by the runner but were not separately exercised in this recording.
 
@@ -40,7 +42,7 @@ python -B run.py --go 'D:\tools\go\bin\go.exe' --native 'D:\native tools 한글\
 
 Per-command stdout and stderr files are opened before launch so partial diagnostics remain if a command times out. Failed commands stop the runner; inspect the retained logs rather than treating the recording as a new successful run. A failed native call inside the replay is retained in observed-results.json when the ordinary Go error path completes. Abnormal termination may leave an incomplete report.
 
-Successful output names 35 independently checked outcomes. `verified-results.json` summarizes the maintainer's prior checks, not proof that a new invocation passed. The [original archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-Eino-MCP-0.0.9-native-Windows-replay-2026-12-07.zip) also contains its full recorded result; its earlier runner required D: and did not include the workspace isolation or Windows Job Object corrections. Use the current source or v2 kit for those corrections. Use the newly generated `observed-results.json` and `independent-verification.stdout.log` to assess your own run.
+Successful output names 35 independently checked outcomes. `verified-results.json` summarizes the maintainer's prior checks, not proof that a new invocation passed. The [original archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-Eino-MCP-0.0.9-native-Windows-replay-2026-12-07.zip) also contains its full recorded result; its earlier runner required D: and did not include the workspace isolation or Windows Job Object corrections. The v2 kit added those corrections; use the maintained source for the explicit `.exe` guard as well. Use the newly generated `observed-results.json` and `independent-verification.stdout.log` to assess your own run.
 
 ## Windows command-tree cleanup
 

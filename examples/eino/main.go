@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"time"
 
 	einomcp "github.com/cloudwego/eino-ext/components/tool/mcp"
@@ -205,6 +207,9 @@ func sessionRun(native string, n int, f Fixtures, report *Report) (runErr error)
 }
 
 func run(native, fixtures string, r *Report) error {
+	if runtime.GOOS != "windows" || !filepath.IsAbs(native) || !strings.EqualFold(filepath.Ext(native), ".exe") {
+		return errors.New("native path must be absolute with an explicit .exe suffix on Windows")
+	}
 	b, err := os.ReadFile(native)
 	if err != nil {
 		return err
