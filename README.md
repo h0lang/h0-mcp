@@ -15,12 +15,12 @@ The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, B
 The current standalone release is **0.1.10**. See [current release installation](#current-standalone-release) for checksum-verified downloads. The official Registry entry and experimental MCPB bundle remain pinned to **0.1.6**. Each recorded client replay states its own pinned server version. Glama deployment revision numbers are separate from native binary versions; see the Glama entry below.
 
 - [Official MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.h0lang%2Fh0-mcp/versions/0.1.6): `io.github.h0lang/h0-mcp`, version `0.1.6`.
-- [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama deployment revision **0.1.6** packages the checksum-verified native **0.1.8** Linux x64 executable. The 2026-12-06 build initialized native version 0.1.8 and discovered all four tools. The H0 maintainer also checked two hosted tool calls through Glama Inspector; see the [recorded observations](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-glama-native018-validation-2026-12-06.json) and [browser check](#browser-tool-check-with-glama). These are maintainer checks, not external adoption.
+- [Glama listing](https://glama.ai/mcp/servers/h0lang/h0-mcp). Glama deployment revision **0.1.7** packages checksum-verified native **0.1.10** Linux x64. Its 2026-12-06 build initialized version 0.1.10 and discovered all four tools; see the [build observations](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-glama-native0110-build-validation-2026-12-06.json). The earlier [0.1.8 Inspector check](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-glama-native018-validation-2026-12-06.json) recorded two hosted computations. Those computations were not repeated on the new deployment. These are maintainer checks, not external adoption. The [browser check](#browser-tool-check-with-glama) explains how to try the tools.
 - [Linux x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-x64): 51,924 bytes, SHA-256 `bd668b277abb2ad2dc3ba8f2c6e4dffa302e1cc9d0b1a55fcf5f92169c28560e`.
 - [Windows x64 executable](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-windows-x64.exe): 53,248 bytes, SHA-256 `a6a08644b76239098cd4502c644f778df7c45040bdb903b522c066f75c629f59`.
 - [Experimental MCPB bundle](https://github.com/h0lang/h0-mcp/releases/download/v0.1.6/h0-mcp-x64.mcpb): 31,909 bytes, containing both executables, a manifest, license and source-asset hashes. SHA-256: `56b48b931fe4816bbc305b9cdb288450a1f4e994fb76e94372df86618a344203`.
 - [Executable SHA256 checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/SHA256SUMS.txt).
-- [Linux amd64 image archive, native 0.1.8](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-linux-amd64-image.tar.gz): 19,955 bytes compressed; [image checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-image-SHA256SUMS.txt). Docker and a Linux amd64-capable host are separate dependencies.
+- [Linux amd64 image archive, native 0.1.10](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-amd64-image.tar.gz): 20,097 bytes compressed; [image checksums](https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-image-SHA256SUMS.txt). Docker and a Linux amd64-capable host are separate dependencies.
 
 The 0.1.6 bundle manifest passed the official schema, and both extracted executable byte sequences match the verified native release assets. Native release CI passed protocol/frame and current definition tests on Windows and Linux, including three token-rich valid JSON frames and three recovery pings. The official Registry latest entry and public bundle hash were verified. Desktop extension installation has not yet been verified. The bundle is unsigned; macOS and ARM binaries are not included.
 
@@ -99,17 +99,17 @@ Use the verified executable's absolute path as your client's stdio command. Clie
 
 ### Current Linux amd64 image archive
 
-The downloadable 0.1.8 Docker-save archive is 19,955 bytes, SHA-256 `831233f4268b60945c071fec112d3a3d140c5b76f4902e8e220c0c06e1653d20`. Docker and a host with Linux amd64 support are required separately. Run in a fresh directory; the checksum check must succeed before loading or starting the image:
+The downloadable 0.1.10 Docker-save archive is 20,097 bytes, SHA-256 `a87026a38750360c5fc709adec77136b76fed614a33187ca322ff136bed4bed9`. Docker and a host with Linux amd64 support are required separately. Run in a fresh directory; the checksum check must succeed before loading or starting the image:
 
 ```sh
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-linux-amd64-image.tar.gz &&
-curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.8/h0-mcp-image-SHA256SUMS.txt &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-linux-amd64-image.tar.gz &&
+curl -fLO https://github.com/h0lang/h0-mcp/releases/download/v0.1.10/h0-mcp-image-SHA256SUMS.txt &&
 sha256sum -c h0-mcp-image-SHA256SUMS.txt &&
 docker load --input h0-mcp-linux-amd64-image.tar.gz &&
-docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.8
+docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges h0-mcp:0.1.10
 ```
 
-The [main image producer CI run](https://github.com/h0lang/h0-mcp/actions/runs/47562735570) checked out [source 92bb2cc](https://github.com/h0lang/h0-mcp/tree/92bb2cce50eff683e0ed9c304a8eb52720821062), ran the protocol, request-ID and exact tool-definition suites through the restricted Docker wrapper, and verified the exported image configuration. The public archive bytes match the tested CI artifact. The process reads JSON-RPC on stdin and requires no published port or host-directory mount.
+The [main image producer CI run](https://github.com/h0lang/h0-mcp/actions/runs/47600765724) checked out [source 54d8153](https://github.com/h0lang/h0-mcp/tree/54d81538c50a300452ade38d923fbffe9931b193), ran the protocol, request-ID and exact tool-definition suites through the restricted Docker wrapper, and verified the exported image configuration. The request-ID suite also checked the 0.1.10 long-method regression: eight unknown-method cases, eight silent notifications, 12 invalid controls and 28 recovery pings. The public archive bytes match the tested CI artifact. The process reads JSON-RPC on stdin and requires no published port or host-directory mount.
 
 ## Install a released executable
 
