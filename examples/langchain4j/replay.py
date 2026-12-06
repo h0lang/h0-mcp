@@ -4,7 +4,7 @@ import argparse, hashlib, json, os, pathlib, shutil, subprocess, urllib.request,
 from fixture_cases import write_fixtures
 
 ROOT = pathlib.Path(__file__).resolve().parent
-MAVEN_URL = 'https://downloads.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.zip'
+MAVEN_URL = 'https://archive.apache.org/dist/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.zip'
 MAVEN_SHA512 = 'ed41650d42485cfc243fad22158caf9cbb5dc408ce7a09ddb94dd42a019de929ca43065bfa450612cf12bf78b5cafa3884b96c090de326ff590448c933454af3'
 NATIVE_URL = 'https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-windows-x64.exe'
 NATIVE_SHA256 = '17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232'
