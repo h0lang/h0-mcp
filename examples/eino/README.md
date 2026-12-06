@@ -44,7 +44,7 @@ Per-command stdout and stderr files are opened before launch so partial diagnost
 
 Successful output names 35 independently checked outcomes. `verified-results.json` summarizes the maintainer's prior checks, not proof that a new invocation passed. The [original archive](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-Eino-MCP-0.0.9-native-Windows-replay-2026-12-07.zip) also contains its full recorded result; its earlier runner required D: and did not include the workspace isolation or Windows Job Object corrections. The v2 kit added those corrections; use the maintained source for the explicit `.exe` guard as well. Use the newly generated `observed-results.json` and `independent-verification.stdout.log` to assess your own run.
 
-The Go unit tests in `main_test.go` check eight malformed/invalid adapter-result cases and two successful cases, including a valid empty string. They require retention of the case label, raw adapter response and validation error. These data-only controls do not add to the 35 native tool outcomes.
+The Go unit tests in `main_test.go` check nine malformed/invalid adapter-result cases and two successful cases, including a valid empty string. They require retention of the case label, raw adapter response and validation error, including an explicit empty raw response in the serialized report. These data-only controls do not add to the 35 native tool outcomes.
 
 ## Windows command-tree cleanup
 

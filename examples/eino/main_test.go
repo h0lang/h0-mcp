@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ func (f responseFixture) InvokableRun(context.Context, string, ...tool.Option) (
 
 func TestRetainAdapterValidationFailures(t *testing.T) {
 	cases := []struct{ name, raw, message string }{
+		{"empty-response", "", "decode adapter result"},
 		{"malformed-json", "{", "decode adapter result"},
 		{"empty-content", `{"content":[]}`, "invalid result shape"},
 		{"non-text-content", `{"content":[{"type":"image","text":"x"}]}`, "invalid result shape"},
@@ -48,6 +50,22 @@ func TestRetainAdapterValidationFailures(t *testing.T) {
 			if o.Label != label || o.Tool != "fixture" || o.RawResult != tc.raw || o.Error != err.Error() || o.Session != 1 {
 				t.Fatalf("incomplete diagnostic record: %#v", o)
 			}
+			serialized, marshalErr := json.Marshal(r)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			var saved struct {
+				Outcomes []map[string]json.RawMessage `json:"outcomes"`
+			}
+			if e := json.Unmarshal(serialized, &saved); e != nil {
+				t.Fatal(e)
+			}
+			raw, present := saved.Outcomes[0]["raw_result"]
+			var retained string
+			if !present || json.Unmarshal(raw, &retained) != nil || retained != tc.raw {
+				t.Fatalf("serialized report lost raw adapter response: %s", serialized)
+			}
+
 		})
 	}
 }

@@ -37,7 +37,7 @@ type Outcome struct {
 	Session               int    `json:"session"`
 	Label                 string `json:"label"`
 	Tool                  string `json:"tool"`
-	RawResult             string `json:"raw_result,omitempty"`
+	RawResult             string `json:"raw_result"`
 	Text                  string `json:"text"`
 	Error                 string `json:"error,omitempty"`
 	InvalidParamsSentinel bool   `json:"invalid_params_sentinel,omitempty"`
