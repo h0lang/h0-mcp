@@ -21,9 +21,11 @@ With the prepared `.venv` and task-local environment from the README:
 ```powershell
 .\.venv\Scripts\python.exe -B replay_current.py .\h0-mcp-windows-x64.exe .\results-current.json
 if ($LASTEXITCODE -ne 0) { throw 'Current native replay failed; retain its report' }
+.\.venv\Scripts\python.exe -B test_current_startup.py .\startup-results
+if ($LASTEXITCODE -ne 0) { throw 'Startup failure-report controls failed' }
 ```
 
-The report file must not already exist. Success is written only after all comparisons, session exits and asyncio shutdown complete. Exceptions leave a failed report with the error, and a nonzero exit status. The script records complete native initialization, tool discovery, converted descriptors and raw MCP results. In this pinned adapter/core combination the visible FunctionTool text represents the MCP result object; the computed value is checked in `output.raw_output.content[0].text` rather than substituting a cleaner visible result.
+The report file must not already exist. Success is written only after all comparisons, session exits and asyncio shutdown complete. Event-loop initialization and guarded SDK imports are inside that reporting scope. Exceptions there or during execution leave a failed report with the error and a nonzero exit status. The standalone startup controls use isolated Python subprocesses to check a missing SDK, an SDK import attempting DNS and a failed event-loop initializer before any native server is launched. Their output directory must be new. The script records complete native initialization, tool discovery, converted descriptors and raw MCP results. In this pinned adapter/core combination the visible FunctionTool text represents the MCP result object; the computed value is checked in `output.raw_output.content[0].text` rather than substituting a cleaner visible result.
 
 The original `replay.py`, `verify.py` and their malformed-report controls remain pinned to the historical 0.1.1 image and its 48 comparisons. Do not apply that historical offline verifier to a current report. The current replay validates live results itself; it has no separate offline report-certification claim. The model-free local run passed all 72 comparisons with no network attempts recorded by its Python audit guard. That guard is not an OS sandbox and does not independently prove process reaping. No provider API credentials were supplied to the measured process.
 

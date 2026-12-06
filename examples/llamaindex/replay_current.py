@@ -15,10 +15,6 @@ def require(value, message):
         raise RuntimeError(message)
 
 
-# Windows asyncio uses a loopback socketpair for its own wake-up pipe.
-# Build that standard event loop before guarding SDK imports and execution.
-LOOP = asyncio.new_event_loop()
-asyncio.set_event_loop(LOOP)
 # The SDK replay does not need network access. Fail visibly if it tries it.
 network_attempts = []
 def audit(event, args):
@@ -26,12 +22,6 @@ def audit(event, args):
                  'socket.gethostbyname', 'socket.gethostbyaddr', 'socket.getnameinfo'):
         network_attempts.append(event)
         raise RuntimeError('Network access is outside this local replay: ' + event)
-sys.addaudithook(audit)
-
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-from mcp.types import CallToolResult
-from llama_index.tools.mcp import McpToolSpec
 
 NATIVE_SHA = '17a4bc6fdf28407d77444518ca1518484684831da08f533c797fe296b587b232'
 VERSIONS = {'llama-index-tools-mcp': '0.7.0', 'llama-index-core': '0.14.26', 'mcp': '2.3.0'}
@@ -40,6 +30,11 @@ NAMES = ['h0_base64', 'h0_base64_decode', 'h0_cabi_layout', 'h0_merkle_root', 'h
 
 
 async def run(native, report):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    from mcp.types import CallToolResult
+    from llama_index.tools.mcp import McpToolSpec
+
     require(platform.system() == 'Windows' and platform.machine().lower() in ('amd64', 'x86_64'), 'Measured platform is Windows x64')
     require(sys.version_info[:2] == (3, 12), 'The selected wheel lock targets Python 3.12')
     for name, expected in VERSIONS.items():
@@ -97,7 +92,12 @@ if __name__ == '__main__':
     report = {'passed': False, 'native_release': '0.1.11', 'historical_fixture_replaced': False}
     with Path(sys.argv[2]).open('x', encoding='utf-8') as handle:
         try:
-            with asyncio.Runner(loop_factory=lambda: LOOP) as runner:
+            # Prepare Windows asyncio's wake-up socketpair before the guard,
+            # while retaining a failed report if initialization itself fails.
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            sys.addaudithook(audit)
+            with asyncio.Runner(loop_factory=lambda: loop) as runner:
                 runner.run(run(Path(sys.argv[1]).resolve(strict=True), report))
             report['passed'] = True
         except BaseException as error:
