@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![h0-mcp score on Glama](https://glama.ai/mcp/servers/h0lang/h0-mcp/badges/score.svg)](https://glama.ai/mcp/servers/h0lang/h0-mcp)
 
-The server implements JSON-RPC 2.0 over stdio and exposes four tools: SHA-256, Base64, Merkle roots for H0 source and C ABI layout calculation.
+The server implements JSON-RPC 2.0 over stdio. Released 0.1.10 exposes SHA-256, Base64 encoding, H0-source Merkle roots and C ABI layout. Source builds for the next 0.1.11 release also expose `h0_base64_decode` for canonical Base64 to UTF-8 text; current 0.1.10 downloads do not include it.
 
 ## Download and discovery
 
@@ -46,7 +46,7 @@ The table below preserves previously published Debian results and their original
 
 On Linux x86-64, run `bash bench/run.sh ./h0-mcp` with Python 3.10 or newer, Node.js 18 or newer and gcc installed. The script builds only its small C measurement helper; supply the native server executable separately. It emits `H0_MCP_BENCHMARK_JSON` followed by a JSON report only after every selected correctness check and measured response passes validation.
 
-The cold session has nine JSON messages and eight responses: initialization, an initialized notification, ping, complete tool metadata, all four tool computations and an unknown-method error. Merkle input is the repository's actual `src/h0-mcp.h0`. The other workload is 500 SHA-256 calls without a handshake, including process startup. Each workload uses a fresh process per sample, one discarded warmup, then 11 cold or 5 burst samples. Both references use standard-library computations and embedded metadata; they are benchmark microservers for these defined workloads, rather than complete MCP implementations.
+The cold session has nine JSON messages and eight responses: initialization, an initialized notification, ping, complete tool metadata, the four original tool computations and an unknown-method error. Base64 decoding is checked separately in the untimed preflight and protocol suites. Merkle input is the repository's actual `src/h0-mcp.h0`. The other workload is 500 SHA-256 calls without a handshake, including process startup. Each workload uses a fresh process per sample, one discarded warmup, then 11 cold or 5 burst samples. Both references use standard-library computations and embedded metadata; they are benchmark microservers for these defined workloads, rather than complete MCP implementations.
 
 All targets use the same regular-file stdout sink. Response parsing and validation occur after the C timer stops and `wait4` reaps the measured child. The report includes individual samples, child peak RSS in Linux KiB, environment versions and input, source and executable hashes. A kernel-reported RSS of zero is retained with an unavailable status. If any measured sample has unavailable RSS, the summary does not report a numeric RSS median; timing and response validation are still required. A fresh process does not imply a cold operating-system cache, and these results do not reproduce or replace the historical table above.
 
@@ -61,6 +61,14 @@ For correctness checks without timing or C compilation, use `python -I -B bench/
 - `h0_base64` — native Base64 encoding
 - `h0_merkle_root` — content-addressed SHA-256 Merkle root & section count of any H0 Tape source
 - `h0_cabi_layout` — cross-platform C ABI struct size & field offsets (e.g. `"1,4,8,8"` → `size=24 offsets=[0,4,8,16]`)
+
+## Source-only Base64 decoding (next 0.1.11 release)
+
+`h0_base64_decode` accepts one required string, `input`, containing canonical standard Base64 with the `+/` alphabet and required `=` padding. It returns decoded UTF-8 text as one text content block. Empty text, NUL, BOM and newline characters are preserved. Input is limited to 21,848 UTF-8 bytes and decoded text to 16,384 bytes, so the full existing encoder limit can round-trip. The complete JSON request line remains limited to 64 KiB.
+
+Whitespace, URL-safe spelling, missing/extra padding, nonzero unused padding bits, invalid UTF-8 and oversized input are rejected with `-32602`; a following request can use the same stdio session. This is a text decoder, not a binary-file decoder. Binary data that is not valid UTF-8 must remain encoded. Decoded bytes are never executed or interpreted as commands.
+
+For the worst case of 16,384 decoded control bytes, this tool uses a bounded 128 KiB JSON-quoting buffer. JSON escaping can produce a response larger than the input frame limit. The original four tools retain their 64 KiB quoting buffer; parser scratch, dispatch lookup and input frame bounds are unchanged. These buffer sizes are not total process-memory measurements. Current published binaries and recorded client replays retain their stated release versions.
 
 ## Current standalone release
 

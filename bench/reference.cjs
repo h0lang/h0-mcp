@@ -47,6 +47,14 @@ function cabi(raw) {
   }
   return `size=${Math.ceil(offset / alignment) * alignment} offsets=[${offsets.join(',')}]`;
 }
+function decodeBase64(raw) {
+  const decoded = Buffer.from(raw.toString('ascii'), 'base64');
+  if (!Buffer.from(decoded.toString('base64'), 'ascii').equals(raw)) throw new ArgumentError('Expected canonical standard Base64');
+  if (decoded.length > 16384) throw new ArgumentError('Decoded input exceeds 16384 bytes');
+  const text = decoded.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(decoded)) throw new ArgumentError('Decoded bytes must be valid UTF-8');
+  return text;
+}
 function call(params) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) throw new ArgumentError('Missing params');
   if (!Object.hasOwn(params, 'name')) throw new ArgumentError('Missing tool name');
@@ -58,6 +66,7 @@ function call(params) {
   let text;
   if (name === 'h0_sha256') text = crypto.createHash('sha256').update(raw).digest('hex');
   else if (name === 'h0_base64') text = raw.toString('base64');
+  else if (name === 'h0_base64_decode') text = decodeBase64(raw);
   else if (name === 'h0_merkle_root') text = merkle(raw);
   else text = cabi(raw);
   return {content: [{type: 'text', text}]};

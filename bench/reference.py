@@ -1,5 +1,6 @@
 """Standard-library reference for the defined benchmark contract, not a full MCP server."""
 import base64
+import binascii
 import hashlib
 import json
 import sys
@@ -49,6 +50,14 @@ def cabi(raw):
     size = (offset + alignment - 1) & -alignment
     return "size=" + str(size) + " offsets=[" + ",".join(map(str, offsets)) + "]"
 
+def decode_base64(raw):
+    try: decoded = base64.b64decode(raw, validate=True)
+    except (ValueError, binascii.Error): raise ArgumentError("Expected canonical standard Base64")
+    if base64.b64encode(decoded) != raw: raise ArgumentError("Expected canonical standard Base64")
+    if len(decoded) > 16384: raise ArgumentError("Decoded input exceeds 16384 bytes")
+    try: return decoded.decode("utf-8")
+    except UnicodeDecodeError: raise ArgumentError("Decoded bytes must be valid UTF-8")
+
 def tool_call(params):
     if not isinstance(params, dict):
         raise ArgumentError("Missing params")
@@ -63,6 +72,7 @@ def tool_call(params):
     raw = argument(params.get("arguments"), key, name)
     if name == "h0_sha256": text = hashlib.sha256(raw).hexdigest()
     elif name == "h0_base64": text = base64.b64encode(raw).decode("ascii")
+    elif name == "h0_base64_decode": text = decode_base64(raw)
     elif name == "h0_merkle_root": text = merkle(raw)
     else: text = cabi(raw)
     return {"content": [{"type": "text", "text": text}]}
