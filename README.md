@@ -184,6 +184,7 @@ Choose a client example for its recorded environment. These are H0-owned tests, 
 | LangChain.js | Windows x64 converted-tool calls, no model | [LangChain.js guide](examples/langchain-js/README.md) |
 | LangChain4j | Windows x64 native 0.1.11, 35 reference/error/recovery outcomes across two sessions; Java 17 and 21, no model | [LangChain4j guide](examples/langchain4j/README.md) |
 | Official C# MCP SDK | Windows x64 native 0.1.11, SDK 2.4.1 and .NET 9 runtime, 35 reference/error/recovery outcomes across two clients; legacy protocol, no model | [C# SDK guide and locked replay](examples/csharp-sdk/README.md) |
+| Official Kotlin MCP SDK | Windows x64 native 0.1.11, SDK 0.16.0 and JDK 21; 28 initialization, discovery, reference/error/recovery observations; no model, Linux or Android execution | [Browsable source and result](https://gist.github.com/h0lang/039b253b0a9df09e0f8d5c33f2912af7) and [runnable source ZIP](https://github.com/h0lang/h0-mcp/releases/download/v0.1.11/h0-mcp-kotlin-sdk-0160-windows-replay-20261207.zip) |
 | Eino MCP adapter | Published adapter v0.0.9 with Eino v0.6.0, Go 1.24.13 and Windows x64 native 0.1.11; 35 original-adapter outcomes, legacy protocol, no model | [Eino guide and locked replay](examples/eino/README.md) |
 | Pydantic AI | Windows x64 toolset calls, no model; separate Linux x64 companion | [Windows guide](examples/pydantic-ai/README.md) and [Linux scope](examples/pydantic-ai/LINUX.md) |
 | Vercel AI SDK | Windows x64 converted-tool calls, no model | [Vercel AI SDK guide](examples/vercel-ai-sdk/README.md) |
